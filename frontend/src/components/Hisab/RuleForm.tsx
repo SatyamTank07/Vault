@@ -1,9 +1,9 @@
 import { useRef, useState } from 'react';
 import { addDays } from '../../lib/hisab/dates';
-import { newId } from '../../lib/hisab/ids';
+import { newId, occurrenceId } from '../../lib/hisab/ids';
 import { categoryName } from '../../lib/hisab/labels';
 import { amountInputValue, parseAmount } from '../../lib/hisab/money';
-import { occurrenceDates } from '../../lib/hisab/recurring';
+import { occurrenceDates, occurrenceState } from '../../lib/hisab/recurring';
 import { put, remove } from '../../lib/hisab/store';
 import { stamp, type EntryType, type Frequency, type Rule } from '../../lib/hisab/types';
 import { validateRule } from '../../lib/hisab/validate';
@@ -20,7 +20,7 @@ const FREQUENCIES: { value: Frequency; label: string }[] = [
 
 /** Add or edit a recurring rule (§8 screen 8). Editing never changes occurrences already posted. */
 export function RuleForm({ rule, onClose }: { rule?: Rule; onClose: () => void }) {
-  const { book, today } = useHisabContext();
+  const { book, userId, today } = useHisabContext();
   const entry = rule?.makes === 'entry' ? rule.template : null;
   const sip = rule?.makes === 'trade' ? rule.template : null;
   const [name, setName] = useState(rule?.name ?? '');
@@ -86,10 +86,14 @@ export function RuleForm({ rule, onClose }: { rule?: Rule; onClose: () => void }
   };
 
   const draft = build();
+  // Past dates that are neither posted nor skipped: what Due, or auto-post, will pick up. Counted on edits
+  // too, since a new start date or frequency can make dates that don't line up with ones already posted.
   const pastDates =
-    typeof draft === 'string' || (rule && rule.start_date === startDate)
+    typeof draft === 'string'
       ? 0
-      : occurrenceDates(draft, addDays(today, -1)).length;
+      : occurrenceDates(draft, addDays(today, -1)).filter(
+          (date) => occurrenceState(book, draft, date, occurrenceId(userId, draft.id, date)) === 'pending',
+        ).length;
 
   const save = async () => {
     if (saving.current) return;
@@ -233,7 +237,8 @@ export function RuleForm({ rule, onClose }: { rule?: Rule; onClose: () => void }
         </div>
         {pastDates > 0 && (
           <p className={h.hint}>
-            <b>{pastDates}</b> past date{pastDates === 1 ? '' : 's'} will show in Due to post or skip.
+            <b>{pastDates}</b> past date{pastDates === 1 ? '' : 's'}{' '}
+            {autoPost ? 'will be posted automatically.' : 'will show in Due to post or skip.'}
           </p>
         )}
 
