@@ -1,10 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { daysBetween, formatShortDate } from '../../lib/hisab/dates';
 import { accountName, categoryIcon } from '../../lib/hisab/labels';
 import { formatINR } from '../../lib/hisab/money';
 import { buildOccurrence, dueItems, withSkipped, type DueItem, type RuleDue } from '../../lib/hisab/recurring';
 import { put } from '../../lib/hisab/store';
-import type { DateStr } from '../../lib/hisab/types';
+import type { DateStr, Rule } from '../../lib/hisab/types';
 import ui from '../ui/ui.module.css';
 import { ConfirmSip } from './ConfirmSip';
 import { useHisabContext } from './context';
@@ -41,7 +41,15 @@ export function DueCard() {
     if (occurrence?.kind === 'entry') openEntryForm({ draft: occurrence.record });
   };
 
-  const skip = (item: RuleDue) => put('rule', withSkipped(item.rule, item.date, new Date().toISOString()));
+  // Quick skips of the same rule: build on the copy this card last wrote, not the one it rendered.
+  const written = useRef(new Map<string, Rule>());
+  const skip = (item: RuleDue) => {
+    const mine = written.current.get(item.rule.id);
+    const base = mine && mine.updated_at >= item.rule.updated_at ? mine : item.rule;
+    const next = withSkipped(base, item.date, new Date().toISOString());
+    written.current.set(next.id, next);
+    return put('rule', next);
+  };
 
   const row = (item: DueItem) => {
     const when = whenLabel(item.date, today);

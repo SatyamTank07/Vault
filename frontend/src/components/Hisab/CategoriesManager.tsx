@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Archive, Pencil, Plus } from 'lucide-react';
 import { newId } from '../../lib/hisab/ids';
 import { put, remove } from '../../lib/hisab/store';
@@ -88,11 +88,13 @@ function CategoryEditor({ category, flow, onDone }: { category: Category | null;
   const [icon, setIcon] = useState(category?.icon ?? '');
   const [parentId, setParentId] = useState<string | null>(category?.parent_id ?? null);
   const [error, setError] = useState<string | null>(null);
+  const saving = useRef(false);
   const parents = [...book.categories.values()]
     .filter((c) => c.flow === flow && !c.parent_id && c.id !== category?.id && (!c.archived || c.id === parentId))
     .sort((a, b) => a.name.localeCompare(b.name));
 
   const save = async (archived = category?.archived ?? false) => {
+    if (saving.current) return;
     const record = stamp<Category>({
       id: category?.id ?? newId(),
       created_at: category?.created_at,
@@ -107,7 +109,12 @@ function CategoryEditor({ category, flow, onDone }: { category: Category | null;
       setError(problem);
       return;
     }
-    await put('category', record);
+    saving.current = true;
+    try {
+      await put('category', record);
+    } finally {
+      saving.current = false;
+    }
     onDone();
   };
 

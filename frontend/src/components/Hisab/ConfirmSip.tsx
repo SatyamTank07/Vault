@@ -25,13 +25,19 @@ export function ConfirmSip({ due, onClose }: { due: RuleDue; onClose: () => void
   const [error, setError] = useState<string | null>(null);
 
   const last = priceAt(book, t.holding_id, due.date);
-  const nav = Number(navText);
-  const usingNav = navText.trim() !== '' && nav > 0;
-  const price = usingNav ? nav : last?.price ?? null;
+  const navBlank = navText.trim() === '';
+  const nav = Number(navText.replace(/,/g, '').trim());
+  // Blank means the last known price; anything typed must be a real NAV.
+  const usingNav = !navBlank && Number.isFinite(nav) && nav > 0;
+  const price = usingNav ? nav : navBlank ? last?.price ?? null : null;
   const amount = parseAmount(amountText);
   const units = amount && price ? round3(amount / 100 / price) : null;
 
   const post = async () => {
+    if (!navBlank && !usingNav) {
+      setError('Enter the NAV as a number above zero, or leave it blank for the last price.');
+      return;
+    }
     const charges = chargesText.trim() ? parseAmount(chargesText, { allowZero: true }) : 0;
     if (amount === null || charges === null) {
       setError('Check the amount and charges.');
