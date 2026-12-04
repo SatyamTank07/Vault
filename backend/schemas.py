@@ -235,6 +235,24 @@ class SyncPushRequest(BaseModel):
     ops: list[SyncOp]
 
 
+class HisabRecordOut(BaseModel):
+    id: str
+    kind: str
+    # Encrypted JSON ('v1:...'), or '' for a deleted record.
+    data: str
+    version: int
+    deleted: bool
+    seq: int
+
+
+class HisabChangesResponse(BaseModel):
+    records: list[HisabRecordOut]
+    # Pass as `since` on the next call.
+    next_since: int
+    # True when the page was full and there may be more.
+    more: bool
+
+
 class SyncOpResult(BaseModel):
     op_id: str
     # applied | conflict | not_found | error
@@ -242,6 +260,8 @@ class SyncOpResult(BaseModel):
     detail: Optional[str] = None
     # For conflicts: the note as the server has it, including the other device's title/content.
     note: Optional[NoteResponse] = None
+    # For Hisab conflicts: the record as the server has it.
+    record: Optional[HisabRecordOut] = None
 
 
 class SyncPushResponse(BaseModel):

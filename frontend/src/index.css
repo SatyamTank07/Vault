@@ -74,6 +74,20 @@
   color-scheme: dark;
 }
 
+/* Hisab's accent is orange. App.tsx sets data-app="hisab" on <html> while Hisab is open, so
+   portalled menus and sheets pick it up too. These come after the theme rules on purpose. */
+:root[data-app="hisab"] {
+  --accent: #ea580c; --accent-hover: #c2410c; --accent-soft: #fff7ed; --accent-line: #fed7aa;
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-app="hisab"]:not([data-theme="light"]) {
+    --accent: #fb923c; --accent-hover: #fdba74; --accent-soft: rgba(251, 146, 60, 0.13); --accent-line: rgba(251, 146, 60, 0.38);
+  }
+}
+:root[data-app="hisab"][data-theme="dark"] {
+  --accent: #fb923c; --accent-hover: #fdba74; --accent-soft: rgba(251, 146, 60, 0.13); --accent-line: rgba(251, 146, 60, 0.38);
+}
+
 @media (max-width: 700px) {
   :root { --gutter: 16px; --hdr-h: 56px; }
 }

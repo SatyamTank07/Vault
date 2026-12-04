@@ -24,7 +24,10 @@ export type OpType =
   | 'delete_canvas_node'
   // Images: sent to the upload routes rather than /api/sync/push; nothing to apply locally.
   | 'upload'
-  | 'delete_upload';
+  | 'delete_upload'
+  // Hisab records ({id, kind, data, base_version}); lib/hisab/store.ts applies these, not applyOp.
+  | 'hisab_put'
+  | 'hisab_delete';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type OpPayload = Record<string, any>;
@@ -358,6 +361,11 @@ export function coalesce(last: QueuedOp, next: QueuedOp): QueuedOp | null {
   }
   if (last.type === 'rename_canvas' && next.type === 'rename_canvas') {
     return { ...last, payload: next.payload };
+  }
+  if (last.type === 'hisab_put' && next.type === 'hisab_put') {
+    // A fresh op id, so a push the server already applied under the old id can't swallow this edit.
+    // The queue slot (seq) and the version this device started from stay.
+    return { ...last, op_id: next.op_id, created_at: next.created_at, payload: { ...next.payload, base_version: last.payload.base_version } };
   }
   return null;
 }

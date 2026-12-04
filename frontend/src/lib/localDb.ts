@@ -68,6 +68,25 @@ export interface LocalImage {
   pending: boolean;
 }
 
+/** One hisab_records row as the server sends it (GET /api/hisab/changes); `data` stays encrypted. */
+export interface HisabRow {
+  id: string;
+  kind: string;
+  data: string;
+  version: number;
+  deleted: boolean;
+  seq: number;
+}
+
+/** A Hisab change the server refused because another device changed the record first. */
+export interface HisabConflict {
+  op_id: string;
+  op: QueuedOp;
+  /** The record as the server had it. */
+  server: HisabRow;
+  at: string;
+}
+
 interface VaultDB extends DBSchema {
   meta: { key: string; value: unknown };
   notes: { key: string; value: LocalNote };
@@ -76,10 +95,13 @@ interface VaultDB extends DBSchema {
   occurrences: { key: string; value: LocalOccurrence };
   outbox: { key: number; value: QueuedOp };
   images: { key: string; value: LocalImage };
+  hisabRecords: { key: string; value: HisabRow };
+  hisabConflicts: { key: string; value: HisabConflict };
 }
 
 const DATA_STORES = ['notes', 'canvases', 'canvasNodes', 'occurrences'] as const;
 const CACHED_USER_KEY = 'vault_cached_user';
+const HISAB_CURSOR_KEY = 'hisab_cursor';
 
 const dbName = (userId: string) => `vault-${userId}`;
 const openConnections = new Map<string, Promise<IDBPDatabase<VaultDB>>>();
@@ -87,7 +109,7 @@ const openConnections = new Map<string, Promise<IDBPDatabase<VaultDB>>>();
 function openLocalDb(userId: string): Promise<IDBPDatabase<VaultDB>> {
   let connection = openConnections.get(userId);
   if (!connection) {
-    connection = openDB<VaultDB>(dbName(userId), 3, {
+    connection = openDB<VaultDB>(dbName(userId), 4, {
       upgrade(db, oldVersion) {
         if (oldVersion < 1) {
           db.createObjectStore('meta');
@@ -101,6 +123,18 @@ function openLocalDb(userId: string): Promise<IDBPDatabase<VaultDB>> {
         if (oldVersion < 3) {
           db.createObjectStore('images', { keyPath: 'path' });
         }
+        if (oldVersion < 4) {
+          db.createObjectStore('hisabRecords', { keyPath: 'id' });
+          db.createObjectStore('hisabConflicts', { keyPath: 'op_id' });
+        }
+      },
+      blocked() {
+        console.warn('Another Vault tab is still on an older version; close it to finish updating.');
+      },
+      blocking() {
+        // A newer version of Vault opened in another tab: step aside so it can upgrade.
+        openConnections.delete(userId);
+        void connection?.then((db) => db.close());
       },
     });
     openConnections.set(userId, connection);
@@ -188,6 +222,43 @@ export async function listLocalImages(userId: string): Promise<Map<string, boole
     cursor = await cursor.continue();
   }
   return result;
+}
+
+/** Every Hisab row this device has pulled, tombstones included. */
+export async function loadHisabRows(userId: string): Promise<HisabRow[]> {
+  const db = await openLocalDb(userId);
+  return db.getAll('hisabRecords');
+}
+
+/** The seq to pull Hisab changes after, or null if this device has never pulled them. */
+export async function getHisabCursor(userId: string): Promise<number | null> {
+  const db = await openLocalDb(userId);
+  const cursor = await db.get('meta', HISAB_CURSOR_KEY);
+  return typeof cursor === 'number' ? cursor : null;
+}
+
+/** Store a page of pulled Hisab rows and the cursor after them, in one transaction. */
+export async function saveHisabRows(userId: string, rows: HisabRow[], cursor: number): Promise<void> {
+  const db = await openLocalDb(userId);
+  const tx = db.transaction(['meta', 'hisabRecords'], 'readwrite');
+  rows.forEach((row) => void tx.objectStore('hisabRecords').put(row));
+  void tx.objectStore('meta').put(cursor, HISAB_CURSOR_KEY);
+  await tx.done;
+}
+
+export async function loadHisabConflicts(userId: string): Promise<HisabConflict[]> {
+  const db = await openLocalDb(userId);
+  return db.getAll('hisabConflicts');
+}
+
+export async function putHisabConflict(userId: string, conflict: HisabConflict): Promise<void> {
+  const db = await openLocalDb(userId);
+  await db.put('hisabConflicts', conflict);
+}
+
+export async function deleteHisabConflict(userId: string, opId: string): Promise<void> {
+  const db = await openLocalDb(userId);
+  await db.delete('hisabConflicts', opId);
 }
 
 /** Forget everything this device holds for a user (logout, expired session, deleted account). */

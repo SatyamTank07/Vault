@@ -2,6 +2,7 @@ import os
 import uuid
 from datetime import date, datetime, timedelta, timezone
 
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session, joinedload
 
 import models
@@ -1011,6 +1012,101 @@ def _content_conflict(db_note, base_version, client_id: str) -> bool:
     return db_note.content_version != base_version and db_note.content_writer != client_id
 
 
+HISAB_KINDS = {"account", "category", "entry", "holding", "trade", "price", "rule", "budget"}
+HISAB_MAX_DATA = 64 * 1024
+
+
+def _hisab_row(row) -> dict:
+    return {
+        "id": row.id,
+        "kind": row.kind,
+        "data": row.data,
+        "version": row.version,
+        "deleted": row.deleted,
+        "seq": row.seq,
+    }
+
+
+def _lock_hisab(db: Session, user_id: str) -> None:
+    """Serialise this user's Hisab writes until commit, so their seq order is their commit order.
+
+    Without it a slower write could commit a smaller seq after a device already pulled past it,
+    and that device would never see the change.
+    """
+    db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:user_id))"), {"user_id": user_id})
+
+
+def _write_hisab(db: Session, user_id: str, client_id: str, payload: dict, delete: bool) -> dict:
+    record_id = _require_uuid(payload.get("id"))
+    kind = payload.get("kind")
+    data = payload.get("data")
+    if not delete:
+        if kind not in HISAB_KINDS:
+            raise ValueError("unknown kind")
+        if not isinstance(data, str) or not data.startswith("v1:") or len(data) > HISAB_MAX_DATA:
+            raise ValueError("data must be a v1: ciphertext of at most 64 KB")
+
+    _lock_hisab(db, user_id)
+    row = db.query(models.HisabRecord).filter(models.HisabRecord.id == record_id).first()
+    if row is None:
+        if delete:
+            return {"result": "applied"}  # already gone
+        db.add(
+            models.HisabRecord(
+                id=record_id,
+                user_id=user_id,
+                kind=kind,
+                data=data,
+                version=1,
+                writer=client_id,
+                deleted=False,
+                seq=db.scalar(select(models.HISAB_RECORD_SEQ.next_value())),
+            )
+        )
+        db.commit()
+        return {"result": "applied"}
+    if row.user_id != user_id:
+        return {"result": "error", "detail": "id in use"}
+    if delete and row.deleted:
+        return {"result": "applied"}  # already gone; no version bump
+    stale = row.version != payload.get("base_version") and row.writer != client_id
+    # Changed on another device since this one last pulled it, or a derived id (default category,
+    # recurring occurrence) that already exists, even deleted: derived ids only ever create.
+    if stale or (not delete and payload.get("deterministic")):
+        record = _hisab_row(row)
+        db.rollback()
+        return {"result": "conflict", "record": record}
+
+    if delete:
+        row.deleted = True
+        row.data = ""
+    else:
+        row.kind = kind
+        row.data = data
+        row.deleted = False
+    row.version += 1
+    row.writer = client_id
+    row.seq = db.scalar(select(models.HISAB_RECORD_SEQ.next_value()))
+    db.commit()
+    return {"result": "applied"}
+
+
+def get_hisab_changes(db: Session, user_id: str, since: int, limit: int) -> dict:
+    """The user's Hisab rows changed after `since` (tombstones included), oldest change first. Read-only."""
+    rows = (
+        db.query(models.HisabRecord)
+        .filter(models.HisabRecord.user_id == user_id, models.HisabRecord.seq > since)
+        .order_by(models.HisabRecord.seq)
+        .limit(limit)
+        .all()
+    )
+    return {
+        "records": [_hisab_row(row) for row in rows],
+        "next_since": rows[-1].seq if rows else since,
+        "more": len(rows) == limit,
+    }
+
+
 def _apply_sync_op(db: Session, user_id: str, client_id: str, op_type: str, payload: dict) -> dict:
     applied = {"result": "applied"}
     not_found = {"result": "not_found"}
@@ -1107,6 +1203,12 @@ def _apply_sync_op(db: Session, user_id: str, client_id: str, op_type: str, payl
     if op_type == "delete_canvas_node":
         delete_canvas_node(db, user_id, _require_uuid(payload.get("id")))
         return applied
+
+    if op_type == "hisab_put":
+        return _write_hisab(db, user_id, client_id, payload, delete=False)
+
+    if op_type == "hisab_delete":
+        return _write_hisab(db, user_id, client_id, payload, delete=True)
 
     return {"result": "error", "detail": f"unknown operation {op_type}"}
 

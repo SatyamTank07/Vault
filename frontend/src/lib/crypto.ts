@@ -2224,26 +2224,34 @@ export async function unwrapMasterSeed(encryptedBase64: string, secret: string, 
   return new Uint8Array(decrypted);
 }
 
-export async function encryptNote(note: any, key: CryptoKey): Promise<any> {
-  const encryptString = async (text: string): Promise<string> => {
-    if (!text) return '';
-    const iv = window.crypto.getRandomValues(new Uint8Array(12));
-    const encoded = new TextEncoder().encode(text);
-    const encrypted = await window.crypto.subtle.encrypt(
-      { name: 'AES-GCM', iv },
-      key,
-      encoded
-    );
-    const combined = new Uint8Array(iv.length + encrypted.byteLength);
-    combined.set(iv, 0);
-    combined.set(new Uint8Array(encrypted), iv.length);
-    return `v1:${arrayBufferToBase64(combined.buffer)}`;
-  };
+/** AES-GCM encrypt text into the `v1:<base64 iv+ciphertext>` format. */
+export async function encryptText(text: string, key: CryptoKey): Promise<string> {
+  const iv = window.crypto.getRandomValues(new Uint8Array(12));
+  const encoded = new TextEncoder().encode(text);
+  const encrypted = await window.crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, encoded);
+  const combined = new Uint8Array(iv.length + encrypted.byteLength);
+  combined.set(iv, 0);
+  combined.set(new Uint8Array(encrypted), iv.length);
+  return `v1:${arrayBufferToBase64(combined.buffer)}`;
+}
 
+/** Decrypt a `v1:` string. Throws when it can't be decrypted; strings without the prefix come back as they are. */
+export async function decryptText(cipherText: string, key: CryptoKey): Promise<string> {
+  if (!cipherText.startsWith('v1:')) return cipherText;
+  const combined = new Uint8Array(base64ToArrayBuffer(cipherText.substring(3)));
+  const decrypted = await window.crypto.subtle.decrypt(
+    { name: 'AES-GCM', iv: combined.slice(0, 12) },
+    key,
+    combined.slice(12),
+  );
+  return new TextDecoder().decode(decrypted);
+}
+
+export async function encryptNote(note: any, key: CryptoKey): Promise<any> {
   return {
     ...note,
-    title: await encryptString(note.title || ''),
-    content: await encryptString(note.content || ''),
+    title: note.title ? await encryptText(note.title, key) : '',
+    content: note.content ? await encryptText(note.content, key) : '',
   };
 }
 
@@ -2251,20 +2259,9 @@ export async function decryptNote(note: any, key: CryptoKey): Promise<{ note: an
   let failed = false;
 
   const decryptString = async (cipherText: string): Promise<string> => {
-    if (!cipherText || !cipherText.startsWith('v1:')) return cipherText;
     try {
-      const b64 = cipherText.substring(3);
-      const combined = new Uint8Array(base64ToArrayBuffer(b64));
-      const iv = combined.slice(0, 12);
-      const encrypted = combined.slice(12);
-
-      const decrypted = await window.crypto.subtle.decrypt(
-        { name: 'AES-GCM', iv },
-        key,
-        encrypted
-      );
-      return new TextDecoder().decode(decrypted);
-    } catch (e) {
+      return await decryptText(cipherText, key);
+    } catch {
       failed = true;
       return cipherText;
     }

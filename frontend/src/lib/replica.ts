@@ -6,13 +6,17 @@ import {
   clearLocalDb,
   deleteLocalImages,
   deleteOutboxOps,
+  getHisabCursor,
   getLocalImage,
   listLocalImages,
   loadOutbox,
   loadSnapshot,
+  putHisabConflict,
   putLocalImage,
   putOutboxOp,
+  saveHisabRows,
   saveSnapshot,
+  type HisabRow,
   type LocalNote,
   type Snapshot,
 } from './localDb';
@@ -30,11 +34,14 @@ const PUSH_BATCH = 100;
 const SYNC_DEBOUNCE_MS = 800;
 const SYNC_INTERVAL_MS = 60_000;
 const IMAGE_DOWNLOADS_AT_ONCE = 3;
+const HISAB_PAGE = 1000;
 export const SYNC_CONFLICT_EVENT = 'vault:sync-conflict';
 export const SYNC_SIGN_IN_EVENT = 'vault:sync-sign-in';
 
 let activeUserId: string | null = null;
 let opening: Promise<void> | null = null;
+/** Resolves once the local copy and outbox are loaded, before the first sync finishes. */
+let loaded: Promise<void> | null = null;
 /** Server state from the last snapshot. */
 let base: Snapshot | null = null;
 /** Pushed and accepted, but not yet reflected in `base` (cleared by the next snapshot). */
@@ -44,6 +51,36 @@ let view: Snapshot | null = null;
 let channel: BroadcastChannel | null = null;
 
 const viewListeners = new Set<() => void>();
+
+/**
+ * What changed for Hisab (lib/hisab/store.ts): its queued ops, the pulled rows, the saved
+ * conflicts, or everything (the replica closed).
+ */
+export type HisabChange = 'ops' | 'records' | 'conflicts' | 'closed';
+const hisabListeners = new Set<(change: HisabChange) => void>();
+
+export function onHisabChange(listener: (change: HisabChange) => void): () => void {
+  hisabListeners.add(listener);
+  return () => hisabListeners.delete(listener);
+}
+
+function notifyHisab(change: HisabChange) {
+  hisabListeners.forEach((listener) => listener(change));
+}
+
+/** Set once this session's first Hisab pull has succeeded; auto-post waits for it while online. */
+let hisabPulled = false;
+
+export function hasPulledHisab(): boolean {
+  return hisabPulled;
+}
+
+const isHisabOp = (op: QueuedOp) => op.type === 'hisab_put' || op.type === 'hisab_delete';
+
+/** Hisab changes the server hasn't sent back in a pull yet: confirmed ones first, then queued, oldest first. */
+export function getHisabOps(): QueuedOp[] {
+  return [...confirmed, ...outbox].filter(isHisabOp);
+}
 
 export interface SyncStatus {
   pending: number;
@@ -75,6 +112,7 @@ function rebuild() {
   view = next;
   viewListeners.forEach((listener) => listener());
   if (status.pending !== outbox.length) setStatus({ pending: outbox.length });
+  notifyHisab('ops');
 }
 
 async function reloadFromDb(userId: string) {
@@ -87,8 +125,11 @@ async function reloadFromDb(userId: string) {
   rebuild();
 }
 
-function broadcastChange() {
-  channel?.postMessage('changed');
+/** What another tab should refresh: the outbox (always), plus Hisab rows or conflicts when they changed. */
+type ChannelMessage = 'changed' | 'hisab-records' | 'hisab-conflicts';
+
+function broadcastChange(message: ChannelMessage = 'changed') {
+  channel?.postMessage(message);
 }
 
 /** Load this user's local copy and start syncing. Safe to call repeatedly. */
@@ -98,30 +139,43 @@ export function openReplica(userId: string): Promise<void> {
   activeUserId = userId;
   if ('BroadcastChannel' in window) {
     channel = new BroadcastChannel(`vault-store-${userId}`);
-    // Another tab changed the outbox or pulled a snapshot.
-    channel.onmessage = () => void reloadFromDb(userId);
+    // Another tab changed the outbox, pulled a snapshot, or changed Hisab rows or conflicts.
+    channel.onmessage = (event: MessageEvent<ChannelMessage>) => {
+      void reloadFromDb(userId);
+      if (event.data === 'hisab-records') notifyHisab('records');
+      if (event.data === 'hisab-conflicts') notifyHisab('conflicts');
+    };
   }
-  opening = reloadFromDb(userId)
-    .catch((error) => {
-      console.error('Failed to read the local copy:', error);
-      rebuild();
-    })
-    .then(() => sync());
+  hisabPulled = false;
+  loaded = reloadFromDb(userId).catch((error) => {
+    console.error('Failed to read the local copy:', error);
+    rebuild();
+  });
+  opening = loaded.then(() => sync());
   return opening;
+}
+
+/** Wait until the outbox is loaded, so Hisab sees this device's queued changes. */
+export function whenReplicaLoaded(): Promise<void> {
+  return loaded ?? Promise.resolve();
 }
 
 /** Stop using the in-memory copy (the IndexedDB copy stays). */
 export function closeReplica() {
+  const wasOpen = activeUserId !== null;
   channel?.close();
   channel = null;
   activeUserId = null;
   opening = null;
+  loaded = null;
+  hisabPulled = false;
   base = null;
   confirmed = [];
   outbox = [];
   view = null;
   setStatus({ pending: 0, syncing: false, signInRequired: false, lastSyncedAt: null });
   viewListeners.forEach((listener) => listener());
+  if (wasOpen) notifyHisab('closed');
 }
 
 export function getView(): Snapshot {
@@ -236,6 +290,7 @@ export async function sync(): Promise<void> {
     await withSyncLock(userId, async () => {
       outcome = await pushOutbox(userId);
       if (outcome === 'ok') outcome = await pullSnapshot(userId);
+      if (outcome === 'ok') outcome = await pullHisabChanges(userId);
     });
   } catch (error) {
     // fetch rejects when the network is down; anything else is a bug worth seeing.
@@ -304,11 +359,14 @@ async function pushOutbox(userId: string): Promise<Outcome> {
     if (problem) return problem;
 
     const { results } = (await response.json()) as { results: SyncResult[] };
+    if (activeUserId !== userId) return 'failed';
     const done: QueuedOp[] = [];
     for (const result of results) {
       const op = batch.find((candidate) => candidate.op_id === result.op_id);
       if (!op) continue;
-      if (result.result === 'conflict') {
+      if (result.result === 'conflict' && isHisabOp(op)) {
+        await keepHisabConflict(userId, op, result.record);
+      } else if (result.result === 'conflict') {
         const resolved = await resolveConflict(op, result.note);
         if (!resolved) continue; // vault locked: leave it queued and try again later
       } else if (result.result === 'error') {
@@ -469,7 +527,8 @@ async function pullSnapshot(userId: string): Promise<Outcome> {
   if (activeUserId !== userId) return 'failed';
   await saveSnapshot(userId, fresh);
   base = fresh;
-  confirmed = [];
+  // Hisab ops stay until the Hisab pull brings their rows back.
+  confirmed = confirmed.filter(isHisabOp);
   await refreshOutbox(userId);
   setStatus({ lastSyncedAt: fresh.server_time });
   rebuild();
@@ -478,11 +537,58 @@ async function pullSnapshot(userId: string): Promise<Outcome> {
   return 'ok';
 }
 
+/** Pull Hisab rows changed since the last pull, a page at a time. */
+async function pullHisabChanges(userId: string): Promise<Outcome> {
+  if (activeUserId !== userId) return 'failed';
+  const cursor = await getHisabCursor(userId);
+  let since = cursor ?? 0;
+  // The first pull always tells Hisab, so a new user's default categories get created.
+  let changed = cursor === null;
+  for (let page = 0; page < 1000; page++) {
+    const response = await apiFetch(
+      `/api/hisab/changes?since=${since}&limit=${HISAB_PAGE}`,
+      {},
+      { suppressUnauthorizedEvent: true },
+    );
+    const problem = classify(response);
+    if (problem) return problem;
+    const body = (await response.json()) as { records: HisabRow[]; next_since: number; more: boolean };
+    if (activeUserId !== userId) return 'failed';
+    await saveHisabRows(userId, body.records, body.next_since);
+    changed ||= body.records.length > 0;
+    since = body.next_since;
+    if (!body.more) break;
+  }
+  const hadConfirmed = confirmed.some(isHisabOp);
+  confirmed = confirmed.filter((op) => !isHisabOp(op));
+  const first = !hisabPulled;
+  hisabPulled = true;
+  // The first pull of a session always tells Hisab, so auto-post (held until now) runs again.
+  if (changed || hadConfirmed || first) {
+    notifyHisab('records');
+    broadcastChange('hisab-records');
+  }
+  return 'ok';
+}
+
+/**
+ * Another device changed a Hisab record first. A deterministic op (default categories, auto-posted
+ * occurrences) made the same record, so the server copy is fine; otherwise keep this device's
+ * version for the conflicts banner to offer.
+ */
+async function keepHisabConflict(userId: string, op: QueuedOp, server: HisabRow | null | undefined) {
+  if (op.payload.deterministic || !server) return;
+  await putHisabConflict(userId, { op_id: op.op_id, op, server, at: new Date().toISOString() });
+  notifyHisab('conflicts');
+  broadcastChange('hisab-conflicts');
+}
+
 interface SyncResult {
   op_id: string;
   result: 'applied' | 'conflict' | 'not_found' | 'error';
   detail?: string | null;
   note?: LocalNote | null;
+  record?: HisabRow | null;
 }
 
 function today(): string {
