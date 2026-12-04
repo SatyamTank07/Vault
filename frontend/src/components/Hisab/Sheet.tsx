@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import ui from '../ui/ui.module.css';
@@ -15,14 +15,15 @@ interface SheetProps {
 export function Sheet({ title, onClose, wide, children }: SheetProps) {
   const titleId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
+  // Taken during render, before a child's autoFocus moves focus.
+  const [opener] = useState(() => (document.activeElement instanceof HTMLElement ? document.activeElement : null));
 
   // Move focus into the dialog (unless a field already took it with autoFocus) and give it back on close.
   useEffect(() => {
-    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const panel = panelRef.current;
     if (panel && !panel.contains(document.activeElement)) panel.focus();
-    return () => previous?.focus();
-  }, []);
+    return () => opener?.focus();
+  }, [opener]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
