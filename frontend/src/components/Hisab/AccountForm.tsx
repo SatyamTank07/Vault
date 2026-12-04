@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Archive } from 'lucide-react';
 import { newId } from '../../lib/hisab/ids';
 import { ACCOUNT_TYPE_LABEL } from '../../lib/hisab/labels';
@@ -33,8 +33,19 @@ export function AccountForm({ account, onClose }: { account?: Account; onClose: 
   const [icon, setIcon] = useState(account?.icon ?? '');
   const [error, setError] = useState<string | null>(null);
   const deletable = account ? !isReferenced(book, account.id) : false;
+  const saving = useRef(false);
+
+  // A card's balance is typed as the amount owed: keep the same money when switching to or from a card.
+  const changeType = (next: AccountType) => {
+    if ((next === 'credit_card') !== card) {
+      const value = parseAmount(balanceText, { allowZero: true, allowNegative: true });
+      if (value) setBalanceText(amountInputValue(-value));
+    }
+    setType(next);
+  };
 
   const save = async (archived = account?.archived ?? false) => {
+    if (saving.current) return;
     const balance = balanceText.trim() ? parseAmount(balanceText, { allowZero: true, allowNegative: !card }) : 0;
     if (balance === null) {
       setError(card ? 'Enter the amount owed (0 if nothing).' : 'Enter the balance (use − for an overdraft).');
@@ -57,7 +68,12 @@ export function AccountForm({ account, onClose }: { account?: Account; onClose: 
       setError(problem);
       return;
     }
-    await put('account', record);
+    saving.current = true;
+    try {
+      await put('account', record);
+    } finally {
+      saving.current = false;
+    }
     onClose();
   };
 
@@ -75,7 +91,7 @@ export function AccountForm({ account, onClose }: { account?: Account; onClose: 
             <input className={h.input} value={name} autoFocus onChange={(event) => setName(event.target.value)} />
           </Field>
           <Field label="Type">
-            <select className={h.input} value={type} onChange={(event) => setType(event.target.value as AccountType)}>
+            <select className={h.input} value={type} onChange={(event) => changeType(event.target.value as AccountType)}>
               {TYPES.map((t) => (
                 <option key={t} value={t}>
                   {ACCOUNT_TYPE_LABEL[t]}

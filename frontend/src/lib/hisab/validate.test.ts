@@ -40,6 +40,10 @@ describe('validateEntry', () => {
     );
   });
 
+  it('needs a date', () => {
+    expect(validateEntry(book, entry({ account_id: bank.id, category_id: groceries.id, date: '' }), true)).toBe('Pick a date.');
+  });
+
   it('spots entries dated before an account opened', () => {
     expect(openedAfter(book, { account_id: bank.id, to_account_id: null, date: '2026-05-31' })).toBe(bank);
     expect(openedAfter(book, { account_id: bank.id, to_account_id: null, date: '2026-06-01' })).toBeNull();

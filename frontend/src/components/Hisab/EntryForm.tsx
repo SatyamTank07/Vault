@@ -56,6 +56,7 @@ export function EntryForm({ request, onClose }: { request: EntryFormRequest; onC
   const [picking, setPicking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const amountRef = useRef<HTMLInputElement>(null);
+  const saving = useRef(false);
 
   const rank = useMemo(() => seedRank(userId), [userId]);
   const flow: Flow | null = type === 'transfer' ? null : type;
@@ -95,6 +96,7 @@ export function EntryForm({ request, onClose }: { request: EntryFormRequest; onC
   };
 
   const save = async (another: boolean) => {
+    if (saving.current) return;
     const amount = parseAmount(amountText);
     if (amount === null) {
       setError('Enter an amount above zero (at most 2 decimals).');
@@ -120,7 +122,12 @@ export function EntryForm({ request, onClose }: { request: EntryFormRequest; onC
       setError(problem);
       return;
     }
-    await put('entry', record, { deterministic: request.deterministic });
+    saving.current = true;
+    try {
+      await put('entry', record, { deterministic: request.deterministic });
+    } finally {
+      saving.current = false;
+    }
     if (accountId) rememberAccount(accountId);
     if (another && canAddAnother) {
       setAmountText('');

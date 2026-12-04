@@ -10,6 +10,7 @@ import type { Account, Book, Budget, Category, Entry, Holding, Price, Rule, Trad
 const validAmount = (paise: number) => Number.isSafeInteger(paise) && paise > 0 && paise <= MAX_PAISE;
 
 export function validateEntry(book: Book, entry: Entry, isNew: boolean): string | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(entry.date)) return 'Pick a date.';
   if (!validAmount(entry.amount)) return 'Enter an amount.';
   const account = book.accounts.get(entry.account_id);
   if (!account) return 'Pick an account.';
