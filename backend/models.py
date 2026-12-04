@@ -1,6 +1,20 @@
 import uuid
 
-from sqlalchemy import Boolean, Column, Date, DateTime, Float, ForeignKey, Integer, String, UniqueConstraint
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    Column,
+    Date,
+    DateTime,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    Sequence,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 
@@ -138,3 +152,28 @@ class Feedback(Base):
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
 
     user = relationship("User", back_populates="feedbacks")
+
+
+# Shared by every user's Hisab rows. Clients pull "everything after seq N", so each write takes
+# the next value; crud._lock_hisab keeps a user's seq order equal to commit order.
+HISAB_RECORD_SEQ = Sequence("hisab_record_seq", metadata=Base.metadata)
+
+
+class HisabRecord(Base):
+    """One encrypted Hisab record (account, entry, trade, ...). The server never sees inside `data`."""
+
+    __tablename__ = "hisab_records"
+
+    id = Column(String, primary_key=True)
+    user_id = Column(String, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    kind = Column(String, nullable=False)
+    # 'v1:<base64 iv+ciphertext>' of the record's JSON; '' once deleted.
+    data = Column(Text, nullable=False, default="")
+    version = Column(Integer, nullable=False, default=1)
+    # Sync client id of the device behind the latest write.
+    writer = Column(String, nullable=True)
+    deleted = Column(Boolean, nullable=False, default=False, server_default="false")
+    seq = Column(BigInteger, nullable=False)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+    __table_args__ = (Index("ix_hisab_records_user_seq", "user_id", "seq"),)

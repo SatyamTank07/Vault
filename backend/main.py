@@ -583,6 +583,16 @@ def get_sync_snapshot(
     return crud.get_snapshot(db, current_user.id)
 
 
+@app.get("/api/hisab/changes", response_model=schemas.HisabChangesResponse)
+def get_hisab_changes(
+    since: int = Query(0, ge=0),
+    limit: int = Query(1000, ge=1, le=1000),
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    return crud.get_hisab_changes(db, current_user.id, since, limit)
+
+
 @app.post("/api/feedback/", response_model=schemas.FeedbackResponse)
 def create_feedback(
     feedback: schemas.FeedbackCreate,
