@@ -67,7 +67,7 @@ async function decryptRecord(kind: string, id: string, data: string, key: Crypto
   }
 }
 
-async function loadRows(uid: string, key: CryptoKey) {
+async function loadRows(uid: string, key: CryptoKey): Promise<Map<string, Known>> {
   const rows = await loadHisabRows(uid);
   const next = new Map<string, Known>();
   await Promise.all(
@@ -81,12 +81,12 @@ async function loadRows(uid: string, key: CryptoKey) {
       next.set(row.id, { row, record, readable: row.deleted || record !== null });
     }),
   );
-  known = next;
+  return next;
 }
 
-async function loadConflicts(uid: string, key: CryptoKey) {
+async function loadConflicts(uid: string, key: CryptoKey): Promise<ConflictView[]> {
   const saved = await loadHisabConflicts(uid);
-  conflicts = await Promise.all(
+  return Promise.all(
     saved.map(async (conflict) => {
       const p = conflict.op.payload;
       const kind = (KINDS as readonly string[]).includes(conflict.server.kind) ? (conflict.server.kind as Kind) : 'entry';
@@ -99,18 +99,23 @@ async function loadConflicts(uid: string, key: CryptoKey) {
   );
 }
 
-async function buildBook(key: CryptoKey): Promise<{ book: Book; unreadable: number }> {
+type HisabOps = ReturnType<typeof getHisabOps>;
+
+async function buildBook(
+  key: CryptoKey,
+  rows: Map<string, Known>,
+  ops: HisabOps,
+): Promise<{ book: Book; unreadable: number; ciphers: Map<string, AnyRecord | null> }> {
   const book = emptyBook();
   let unreadable = 0;
   const drop = (id: string) => KINDS.forEach((kind) => mapOf(book, kind).delete(id));
 
-  for (const { row, record, readable } of known.values()) {
+  for (const { row, record, readable } of rows.values()) {
     if (!readable) unreadable++;
     if (row.deleted) book.deleted.add(row.id);
     else if (record) mapOf(book, row.kind as Kind).set(row.id, record);
   }
 
-  const ops = getHisabOps();
   const ciphers = new Map<string, AnyRecord | null>();
   for (const op of ops) {
     const p = op.payload;
@@ -127,8 +132,7 @@ async function buildBook(key: CryptoKey): Promise<{ book: Book; unreadable: numb
     book.deleted.delete(p.id);
     mapOf(book, p.kind as Kind).set(p.id, record);
   }
-  plainByCipher = ciphers;
-  return { book, unreadable };
+  return { book, unreadable, ciphers };
 }
 
 /** Rebuild the view after `change`; refreshes run one at a time, in order. */
@@ -140,19 +144,25 @@ function refresh(change: HisabChange | 'open'): Promise<void> {
       const key = getActiveVaultKey();
       if (session !== generation || !uid || !key) return;
       if (change === 'open') await whenReplicaLoaded();
-      if (change === 'open' || change === 'records') await loadRows(uid, key);
-      if (change === 'open' || change === 'conflicts') await loadConflicts(uid, key);
-      const { book, unreadable } = await buildBook(key);
+      // Take the queued ops before reading the rows: the replica stores pulled rows before it forgets
+      // the ops they confirm, so the two always cover each other.
+      const ops = getHisabOps();
+      const rows = change === 'open' || change === 'records' ? await loadRows(uid, key) : known;
+      const nextConflicts = change === 'open' || change === 'conflicts' ? await loadConflicts(uid, key) : conflicts;
+      const { book, unreadable, ciphers } = await buildBook(key, rows, ops);
       if (session !== generation) return;
+      known = rows;
+      conflicts = nextConflicts;
+      plainByCipher = ciphers;
       setState({ status: 'ready', book, unreadable, conflicts });
-      if (change === 'open' || change === 'records') await afterLoad(uid);
+      if (change === 'open' || change === 'records') await afterLoad(uid, session);
     })
     .catch((error) => console.error('Hisab failed to refresh:', error));
   return queue;
 }
 
 /** Create the default categories on first use, then post due occurrences of auto-post rules. */
-async function afterLoad(uid: string) {
+async function afterLoad(uid: string, session: number) {
   const now = new Date().toISOString();
   const book = state.book;
   const hasCategories =
@@ -160,10 +170,15 @@ async function afterLoad(uid: string) {
     getHisabOps().some((op) => op.payload.kind === 'category');
   // A device that has never pulled waits for the first pull, unless it's offline.
   const pulledOnce = (await getHisabCursor(uid)) !== null;
+  if (session !== generation) return;
   if (!hasCategories && (pulledOnce || !isOnline())) {
-    for (const category of seedCategories(uid, now)) await put('category', category, { deterministic: true });
+    for (const category of seedCategories(uid, now)) {
+      if (session !== generation) return;
+      await put('category', category, { deterministic: true });
+    }
   }
   for (const due of autoPostCandidates(book, uid, todayStr())) {
+    if (session !== generation) return;
     const occurrence = buildOccurrence(book, due.rule, due.date, due.id, now);
     if (occurrence) await put(occurrence.kind, occurrence.record, { deterministic: true });
   }
@@ -219,9 +234,11 @@ export interface PutOptions {
 
 /** Save a new or changed record. The caller validates it first (lib/hisab/validate.ts). */
 export async function put<K extends Kind>(kind: K, record: RecordByKind[K], options: PutOptions = {}): Promise<void> {
+  const session = generation;
   const key = getActiveVaultKey();
   if (!key || !userId) throw new Error('Vault is locked.');
   const data = await encryptText(JSON.stringify(record), key);
+  if (session !== generation) throw new Error('Hisab was closed.');
   plainByCipher.set(data, record);
   await enqueue('hisab_put', {
     id: record.id,
