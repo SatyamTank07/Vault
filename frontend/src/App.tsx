@@ -1,20 +1,28 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   CalendarDays,
+  ChevronDown,
   CloudOff,
   Eye,
   EyeOff,
+  IndianRupee,
+  LayoutDashboard,
   LayoutGrid,
+  List,
   Lock,
   LogOut,
   MessageSquare,
   Monitor,
   Moon,
   Network,
+  PiggyBank,
   Plus,
   RefreshCw,
+  StickyNote,
   Sun,
+  TrendingUp,
   User,
+  Wallet,
   WifiOff,
   UserX,
 } from 'lucide-react';
@@ -38,8 +46,33 @@ import { SyncNotice } from './components/SyncNotice/SyncNotice';
 import { isTask, plainText } from './lib/noteText';
 import { parentSaveOrder, withLiveHierarchy } from './lib/noteTree';
 import { setThemePref, useThemePref, type ThemePref } from './lib/theme';
+import type { HisabTab } from './components/Hisab/context';
+import type { HisabActions } from './components/Hisab/HisabApp';
+import { useDueCount } from './components/Hisab/hooks';
+import { closeHisab, openHisab } from './lib/hisab/store';
+
+// Hisab loads on first use, so Notes doesn't pay for it.
+const HisabApp = lazy(() => import('./components/Hisab/HisabApp'));
 
 type ViewMode = 'grid' | 'canvas' | 'schedule';
+type AppName = 'notes' | 'hisab';
+const APP_KEY = 'vault-app';
+
+function readApp(): AppName {
+  try {
+    return localStorage.getItem(APP_KEY) === 'hisab' ? 'hisab' : 'notes';
+  } catch {
+    return 'notes';
+  }
+}
+
+const HISAB_TABS: { value: HisabTab; label: string; icon: ReactNode }[] = [
+  { value: 'overview', label: 'Overview', icon: <LayoutDashboard size={16} /> },
+  { value: 'entries', label: 'Entries', icon: <List size={16} /> },
+  { value: 'accounts', label: 'Accounts', icon: <Wallet size={16} /> },
+  { value: 'invest', label: 'Invest', icon: <TrendingUp size={16} /> },
+  { value: 'budgets', label: 'Budgets', icon: <PiggyBank size={16} /> },
+];
 type GridFilter = 'all' | 'tasks' | 'notes';
 
 const THEME_OPTIONS: { value: ThemePref; label: string; icon: ReactNode }[] = [
@@ -70,6 +103,10 @@ function App({ currentUser, onLogout, onSignInAgain, cryptoKey }: AppProps) {
   const [newNoteDate, setNewNoteDate] = useState<string | null>(null);
   const [enlargedImageUrl, setEnlargedImageUrl] = useState<string | null>(null);
   const [activeView, setActiveView] = useState<ViewMode>('grid');
+  const [app, setApp] = useState<AppName>(readApp);
+  const [hisabTab, setHisabTab] = useState<HisabTab>('overview');
+  const [appMenuAnchor, setAppMenuAnchor] = useState<HTMLElement | null>(null);
+  const hisabActionsRef = useRef<HisabActions>(null);
   const [wrongSecret, setWrongSecret] = useState(false);
   const [showCompleted, setShowCompleted] = useState(false);
   const [userMenuAnchor, setUserMenuAnchor] = useState<HTMLElement | null>(null);
@@ -102,6 +139,8 @@ function App({ currentUser, onLogout, onSignInAgain, cryptoKey }: AppProps) {
   const decryptedText = useRef(new Map<string, DecryptedText>());
   const notesRequest = useRef(0);
   const closeUserMenu = useCallback(() => setUserMenuAnchor(null), []);
+  const closeAppMenu = useCallback(() => setAppMenuAnchor(null), []);
+  const dueCount = useDueCount(currentUser.id, app === 'hisab');
 
   useEffect(() => {
     const handleGlobalClick = (event: MouseEvent) => {
@@ -125,6 +164,29 @@ function App({ currentUser, onLogout, onSignInAgain, cryptoKey }: AppProps) {
   useEffect(() => {
     void openReplica(currentUser.id);
   }, [currentUser.id]);
+
+  // Hisab decrypts on first use; after openReplica so it sees this device's queued changes.
+  useEffect(() => {
+    if (app === 'hisab') void openHisab(currentUser.id);
+  }, [app, currentUser.id]);
+
+  // Don't keep decrypted Hisab records in memory once the vault is closed.
+  useEffect(() => () => closeHisab(), []);
+
+  // Orange accent while Hisab is open (index.css), remembered per device.
+  useEffect(() => {
+    const root = document.documentElement;
+    if (app === 'hisab') root.dataset.app = 'hisab';
+    else delete root.dataset.app;
+    try {
+      localStorage.setItem(APP_KEY, app);
+    } catch {
+      // Private mode: the app just opens on Notes next time.
+    }
+    return () => {
+      delete root.dataset.app;
+    };
+  }, [app]);
 
   useEffect(() => {
     decryptedText.current.clear();
@@ -442,10 +504,44 @@ function App({ currentUser, onLogout, onSignInAgain, cryptoKey }: AppProps) {
     <div className={styles.app}>
       <header className={styles.hdr}>
         <div className={`${styles.brand} ${syncStatus.signInRequired || !online || syncStatus.pending > 0 ? styles.brandBusy : ''}`}>
-          <span className={styles.brandMark}>
-            <Lock size={18} />
-          </span>
-          <span className={styles.brandName}>Vault</span>
+          <button
+            type="button"
+            className={styles.brandBtn}
+            onClick={(event) => {
+              const target = event.currentTarget;
+              setAppMenuAnchor((prev) => (prev ? null : target));
+            }}
+            aria-label="Switch app"
+            aria-haspopup="menu"
+            aria-expanded={appMenuAnchor !== null}
+          >
+            <span className={styles.brandMark}>{app === 'hisab' ? <IndianRupee size={18} /> : <Lock size={18} />}</span>
+            <span className={styles.brandName}>Vault</span>
+            {app === 'hisab' && <span className={styles.brandApp}>Hisab</span>}
+            <ChevronDown size={14} className={styles.caret} />
+          </button>
+          <Menu anchor={appMenuAnchor} open={appMenuAnchor !== null} onClose={closeAppMenu} label="Switch app" minWidth={200}>
+            <MenuItem
+              icon={<StickyNote size={15} />}
+              selected={app === 'notes'}
+              onSelect={() => {
+                closeAppMenu();
+                setApp('notes');
+              }}
+            >
+              Notes
+            </MenuItem>
+            <MenuItem
+              icon={<IndianRupee size={15} />}
+              selected={app === 'hisab'}
+              onSelect={() => {
+                closeAppMenu();
+                setApp('hisab');
+              }}
+            >
+              Hisab
+            </MenuItem>
+          </Menu>
           {syncStatus.signInRequired ? (
             <button
               type="button"
@@ -482,19 +578,53 @@ function App({ currentUser, onLogout, onSignInAgain, cryptoKey }: AppProps) {
           ) : null}
         </div>
 
-        <SegmentedControl<ViewMode>
-          ariaLabel="Views"
-          className={styles.viewSeg}
-          value={activeView}
-          onChange={setActiveView}
-          options={[
-            { value: 'grid', label: 'Grid', icon: <LayoutGrid size={16} />, title: 'Grid', labelClassName: styles.segLabel },
-            { value: 'canvas', label: 'Canvas', icon: <Network size={16} />, title: 'Canvas', labelClassName: styles.segLabel },
-            { value: 'schedule', label: 'Schedule', icon: <CalendarDays size={16} />, title: 'Schedule', labelClassName: styles.segLabel },
-          ]}
-        />
+        {app === 'hisab' ? (
+          <SegmentedControl<HisabTab>
+            ariaLabel="Hisab"
+            className={styles.viewSeg}
+            value={hisabTab}
+            onChange={setHisabTab}
+            options={HISAB_TABS.map((tab) => ({ ...tab, title: tab.label, labelClassName: styles.tabLabel }))}
+          />
+        ) : (
+          <SegmentedControl<ViewMode>
+            ariaLabel="Views"
+            className={styles.viewSeg}
+            value={activeView}
+            onChange={setActiveView}
+            options={[
+              { value: 'grid', label: 'Grid', icon: <LayoutGrid size={16} />, title: 'Grid', labelClassName: styles.segLabel },
+              { value: 'canvas', label: 'Canvas', icon: <Network size={16} />, title: 'Canvas', labelClassName: styles.segLabel },
+              { value: 'schedule', label: 'Schedule', icon: <CalendarDays size={16} />, title: 'Schedule', labelClassName: styles.segLabel },
+            ]}
+          />
+        )}
 
         <div className={styles.hdrActions}>
+          {app === 'hisab' ? (
+            <>
+              {dueCount > 0 && (
+                <button
+                  type="button"
+                  className={styles.duePill}
+                  onClick={() => setHisabTab('overview')}
+                  title="Recurring payments and card bills to confirm"
+                >
+                  {dueCount} due
+                </button>
+              )}
+              <button
+                type="button"
+                className={`${ui.btn} ${ui.primary} ${styles.hdrBtn} ${styles.hdrNew}`}
+                onClick={() => hisabActionsRef.current?.openQuickAdd()}
+                title="Add an expense, income or transfer"
+              >
+                <Plus size={16} />
+                <span className={styles.btnLabel}>Add</span>
+              </button>
+            </>
+          ) : (
+            <>
           <SearchBox
             notes={notes}
             query={query}
@@ -524,6 +654,8 @@ function App({ currentUser, onLogout, onSignInAgain, cryptoKey }: AppProps) {
             <Plus size={16} />
             <span className={styles.btnLabel}>New note</span>
           </button>
+            </>
+          )}
           <button
             type="button"
             className={styles.avatar}
@@ -597,6 +729,10 @@ function App({ currentUser, onLogout, onSignInAgain, cryptoKey }: AppProps) {
               Log out
             </button>
           </div>
+        ) : app === 'hisab' ? (
+          <Suspense fallback={null}>
+            <HisabApp userId={currentUser.id} tab={hisabTab} onTabChange={setHisabTab} actionsRef={hisabActionsRef} />
+          </Suspense>
         ) : activeView === 'grid' ? (
           renderGrid()
         ) : activeView === 'canvas' ? (
@@ -623,7 +759,13 @@ function App({ currentUser, onLogout, onSignInAgain, cryptoKey }: AppProps) {
 
       {/* Phones: New note moves out of the crowded header to the thumb-reachable corner. */}
       {!wrongSecret && (
-        <button type="button" className={styles.fab} onClick={handleNewNote} aria-label="New note" title="New note">
+        <button
+          type="button"
+          className={styles.fab}
+          onClick={app === 'hisab' ? () => hisabActionsRef.current?.openQuickAdd() : handleNewNote}
+          aria-label={app === 'hisab' ? 'Add' : 'New note'}
+          title={app === 'hisab' ? 'Add' : 'New note'}
+        >
           <Plus size={24} />
         </button>
       )}

@@ -38,6 +38,32 @@
   place-items: center;
 }
 .brandName { font-size: 17px; font-weight: 700; letter-spacing: -0.02em; color: var(--fg); }
+/* The brand doubles as the Notes / Hisab switcher. */
+.brandBtn {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 4px 8px 4px 4px;
+  margin-left: -4px;
+  border-radius: var(--r-md);
+}
+.brandBtn:hover, .brandBtn[aria-expanded="true"] { background: var(--subtle); }
+.brandApp { color: var(--muted); font-weight: 600; font-size: 15px; }
+.caret { color: var(--muted); flex-shrink: 0; }
+.duePill {
+  display: inline-flex;
+  align-items: center;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-line);
+  color: var(--accent);
+  font-weight: 700;
+  font-size: 12px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
 
 .syncPill {
   display: inline-flex;
@@ -207,6 +233,7 @@
 /* ---------- Narrow screens ---------- */
 @media (max-width: 1000px) {
   .hdrSep { display: none; }
+  .tabLabel { display: none; }
 }
 @media (max-width: 900px) {
   .btnLabel { display: none; }
@@ -216,6 +243,7 @@
   .hdr { gap: 8px; }
   .brand { margin-right: 0; }
   .brandName { display: none; }
+  .brandApp { display: none; }
   .segLabel { display: none; }
   .hdrActions { gap: 4px; }
   .pillText { display: none; }
