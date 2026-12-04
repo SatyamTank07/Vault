@@ -359,6 +359,7 @@ async function pushOutbox(userId: string): Promise<Outcome> {
     if (problem) return problem;
 
     const { results } = (await response.json()) as { results: SyncResult[] };
+    if (activeUserId !== userId) return 'failed';
     const done: QueuedOp[] = [];
     for (const result of results) {
       const op = batch.find((candidate) => candidate.op_id === result.op_id);
@@ -538,6 +539,7 @@ async function pullSnapshot(userId: string): Promise<Outcome> {
 
 /** Pull Hisab rows changed since the last pull, a page at a time. */
 async function pullHisabChanges(userId: string): Promise<Outcome> {
+  if (activeUserId !== userId) return 'failed';
   const cursor = await getHisabCursor(userId);
   let since = cursor ?? 0;
   // The first pull always tells Hisab, so a new user's default categories get created.

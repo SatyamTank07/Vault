@@ -167,8 +167,8 @@ function App({ currentUser, onLogout, onSignInAgain, cryptoKey }: AppProps) {
 
   // Hisab decrypts on first use; after openReplica so it sees this device's queued changes.
   useEffect(() => {
-    if (app === 'hisab') void openHisab(currentUser.id);
-  }, [app, currentUser.id]);
+    if (app === 'hisab' && !wrongSecret) void openHisab(currentUser.id);
+  }, [app, currentUser.id, wrongSecret]);
 
   // Don't keep decrypted Hisab records in memory once the vault is closed.
   useEffect(() => () => closeHisab(), []);

@@ -1067,6 +1067,8 @@ def _write_hisab(db: Session, user_id: str, client_id: str, payload: dict, delet
         return {"result": "applied"}
     if row.user_id != user_id:
         return {"result": "error", "detail": "id in use"}
+    if delete and row.deleted:
+        return {"result": "applied"}  # already gone; no version bump
     stale = row.version != payload.get("base_version") and row.writer != client_id
     # Changed on another device since this one last pulled it, or a derived id (default category,
     # recurring occurrence) that already exists, even deleted: derived ids only ever create.
