@@ -118,8 +118,11 @@ async function reloadFromDb(userId: string) {
   rebuild();
 }
 
-function broadcastChange() {
-  channel?.postMessage('changed');
+/** What another tab should refresh: the outbox (always), plus Hisab rows or conflicts when they changed. */
+type ChannelMessage = 'changed' | 'hisab-records' | 'hisab-conflicts';
+
+function broadcastChange(message: ChannelMessage = 'changed') {
+  channel?.postMessage(message);
 }
 
 /** Load this user's local copy and start syncing. Safe to call repeatedly. */
@@ -129,11 +132,11 @@ export function openReplica(userId: string): Promise<void> {
   activeUserId = userId;
   if ('BroadcastChannel' in window) {
     channel = new BroadcastChannel(`vault-store-${userId}`);
-    // Another tab changed the outbox or pulled a snapshot.
-    channel.onmessage = () => {
+    // Another tab changed the outbox, pulled a snapshot, or changed Hisab rows or conflicts.
+    channel.onmessage = (event: MessageEvent<ChannelMessage>) => {
       void reloadFromDb(userId);
-      notifyHisab('records');
-      notifyHisab('conflicts');
+      if (event.data === 'hisab-records') notifyHisab('records');
+      if (event.data === 'hisab-conflicts') notifyHisab('conflicts');
     };
   }
   loaded = reloadFromDb(userId).catch((error) => {
@@ -549,7 +552,7 @@ async function pullHisabChanges(userId: string): Promise<Outcome> {
   confirmed = confirmed.filter((op) => !isHisabOp(op));
   if (changed || hadConfirmed) {
     notifyHisab('records');
-    broadcastChange();
+    broadcastChange('hisab-records');
   }
   return 'ok';
 }
@@ -563,6 +566,7 @@ async function keepHisabConflict(userId: string, op: QueuedOp, server: HisabRow 
   if (op.payload.deterministic || !server) return;
   await putHisabConflict(userId, { op_id: op.op_id, op, server, at: new Date().toISOString() });
   notifyHisab('conflicts');
+  broadcastChange('hisab-conflicts');
 }
 
 interface SyncResult {
