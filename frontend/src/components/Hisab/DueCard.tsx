@@ -4,6 +4,7 @@ import { accountName, categoryIcon } from '../../lib/hisab/labels';
 import { formatINR } from '../../lib/hisab/money';
 import { buildOccurrence, dueItems, withSkipped, type DueItem, type RuleDue } from '../../lib/hisab/recurring';
 import { put } from '../../lib/hisab/store';
+import { validateEntry, validateTrade } from '../../lib/hisab/validate';
 import type { DateStr, Rule } from '../../lib/hisab/types';
 import ui from '../ui/ui.module.css';
 import { ConfirmSip } from './ConfirmSip';
@@ -29,7 +30,18 @@ export function DueCard() {
       return;
     }
     const occurrence = buildOccurrence(book, item.rule, item.date, item.id, new Date().toISOString());
-    if (occurrence) await put(occurrence.kind, occurrence.record, { deterministic: true });
+    if (!occurrence) return;
+    // A record that wouldn't pass the form goes to the form, so the user can fix it.
+    const problem =
+      occurrence.kind === 'entry'
+        ? validateEntry(book, occurrence.record, true)
+        : validateTrade(book, occurrence.record);
+    if (problem) {
+      if (occurrence.kind === 'entry') openEntryForm({ draft: occurrence.record });
+      else setSip(item);
+      return;
+    }
+    await put(occurrence.kind, occurrence.record, { deterministic: true });
   };
 
   const edit = (item: RuleDue) => {

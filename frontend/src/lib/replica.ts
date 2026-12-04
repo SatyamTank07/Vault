@@ -68,6 +68,13 @@ function notifyHisab(change: HisabChange) {
   hisabListeners.forEach((listener) => listener(change));
 }
 
+/** Set once this session's first Hisab pull has succeeded; auto-post waits for it while online. */
+let hisabPulled = false;
+
+export function hasPulledHisab(): boolean {
+  return hisabPulled;
+}
+
 const isHisabOp = (op: QueuedOp) => op.type === 'hisab_put' || op.type === 'hisab_delete';
 
 /** Hisab changes the server hasn't sent back in a pull yet: confirmed ones first, then queued, oldest first. */
@@ -139,6 +146,7 @@ export function openReplica(userId: string): Promise<void> {
       if (event.data === 'hisab-conflicts') notifyHisab('conflicts');
     };
   }
+  hisabPulled = false;
   loaded = reloadFromDb(userId).catch((error) => {
     console.error('Failed to read the local copy:', error);
     rebuild();
@@ -160,6 +168,7 @@ export function closeReplica() {
   activeUserId = null;
   opening = null;
   loaded = null;
+  hisabPulled = false;
   base = null;
   confirmed = [];
   outbox = [];
@@ -550,7 +559,10 @@ async function pullHisabChanges(userId: string): Promise<Outcome> {
   }
   const hadConfirmed = confirmed.some(isHisabOp);
   confirmed = confirmed.filter((op) => !isHisabOp(op));
-  if (changed || hadConfirmed) {
+  const first = !hisabPulled;
+  hisabPulled = true;
+  // The first pull of a session always tells Hisab, so auto-post (held until now) runs again.
+  if (changed || hadConfirmed || first) {
     notifyHisab('records');
     broadcastChange('hisab-records');
   }

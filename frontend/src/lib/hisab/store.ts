@@ -2,11 +2,12 @@ import { useSyncExternalStore } from 'react';
 import { isOnline } from '../connectivity';
 import { decryptText, encryptText, getActiveVaultKey } from '../crypto';
 import { deleteHisabConflict, getHisabCursor, loadHisabConflicts, loadHisabRows, type HisabRow } from '../localDb';
-import { enqueue, getHisabOps, onHisabChange, whenReplicaLoaded, type HisabChange } from '../replica';
+import { enqueue, getHisabOps, hasPulledHisab, onHisabChange, whenReplicaLoaded, type HisabChange } from '../replica';
 import { todayStr } from './dates';
 import { describeRecord } from './labels';
 import { autoPostCandidates, buildOccurrence } from './recurring';
 import { seedCategories } from './seed';
+import { validateEntry, validateTrade } from './validate';
 import { KINDS, emptyBook, mapOf, parseRecord, type AnyRecord, type Book, type Kind, type RecordByKind } from './types';
 
 /**
@@ -177,10 +178,19 @@ async function afterLoad(uid: string, session: number) {
       await put('category', category, { deterministic: true });
     }
   }
+  // Online, wait for this session's first pull: another device may already have posted these.
+  if (isOnline() && !hasPulledHisab()) return;
   for (const due of autoPostCandidates(book, uid, todayStr())) {
     if (session !== generation) return;
     const occurrence = buildOccurrence(book, due.rule, due.date, due.id, now);
-    if (occurrence) await put(occurrence.kind, occurrence.record, { deterministic: true });
+    if (!occurrence) continue;
+    // A record that wouldn't pass the form stays in Due for the user to fix.
+    const problem =
+      occurrence.kind === 'entry'
+        ? validateEntry(book, occurrence.record, true)
+        : validateTrade(book, occurrence.record);
+    if (problem) continue;
+    await put(occurrence.kind, occurrence.record, { deterministic: true });
   }
 }
 
