@@ -103,6 +103,10 @@ export function HoldingForm({ holding, onClose }: { holding?: Holding; onClose: 
           setError('Enter the units and the average price, or leave units empty.');
           return;
         }
+        if (!asOf || asOf > today) {
+          setError('Pick a date up to today.');
+          return;
+        }
         opening = stamp<Trade>({ ...base, date: asOf, amount: Math.round(units * avg * 100), units });
       }
       if (opening) {
@@ -245,7 +249,14 @@ export function HoldingForm({ holding, onClose }: { holding?: Holding; onClose: 
                 </div>
                 <div className={h.fieldRow}>
                   <Field label="As of">
-                    <input className={h.input} type="date" value={asOf} onChange={(event) => setAsOf(event.target.value)} />
+                    <input
+                      className={h.input}
+                      type="date"
+                      value={asOf}
+                      required
+                      max={today}
+                      onChange={(event) => setAsOf(event.target.value)}
+                    />
                   </Field>
                   <Field label="Paid from">
                     <AccountSelect book={book} value={fundingId} onChange={setFundingId} none="Already held (no account)" />

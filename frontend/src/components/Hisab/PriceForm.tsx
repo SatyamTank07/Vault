@@ -23,6 +23,10 @@ export function PriceForm({ holding, onClose }: { holding: Holding; onClose: () 
   const save = async () => {
     if (saving.current) return;
     const record = stamp<Price>({ id: newId(), holding_id: holding.id, date, price: Number(priceText) });
+    if (!date || date > today) {
+      setError('Pick a date up to today.');
+      return;
+    }
     const problem = validatePrice(record);
     if (problem) {
       setError(problem);
@@ -48,7 +52,14 @@ export function PriceForm({ holding, onClose }: { holding: Holding; onClose: () 
       >
         <div className={h.fieldRow}>
           <Field label="Date">
-            <input className={h.input} type="date" value={date} required onChange={(event) => setDate(event.target.value)} />
+            <input
+              className={h.input}
+              type="date"
+              value={date}
+              required
+              max={today}
+              onChange={(event) => setDate(event.target.value)}
+            />
           </Field>
           <Field label={holding.asset_type === 'mf' ? 'NAV' : 'Price per unit'}>
             <input

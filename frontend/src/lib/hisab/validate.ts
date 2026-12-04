@@ -115,6 +115,17 @@ export function validateTrade(book: Book, trade: Trade): string | null {
   return unitsNeverNegative(all) ? null : 'You can’t sell more units than you hold on that date.';
 }
 
+/** Checks before deleting a trade: an FD keeps its deposit while it has a closing entry, and units never go below zero. */
+export function validateTradeRemoval(book: Book, trade: Trade): string | null {
+  const holding = book.holdings.get(trade.holding_id);
+  if (!holding) return null;
+  const others = tradesOf(book, holding.id).filter((t) => t.id !== trade.id);
+  if (holding.asset_type === 'fd') {
+    return trade.side === 'buy' && others.some((t) => t.side === 'sell') ? 'Delete the closing entry first.' : null;
+  }
+  return unitsNeverNegative(others) ? null : 'Deleting this would leave a later sell without units.';
+}
+
 export function validatePrice(price: Price): string | null {
   return price.price > 0 && Number.isFinite(price.price) ? null : 'Enter a price above zero.';
 }

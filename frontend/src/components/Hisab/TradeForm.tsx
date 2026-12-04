@@ -3,7 +3,7 @@ import { newId } from '../../lib/hisab/ids';
 import { amountInputValue, formatPrice, parseAmount } from '../../lib/hisab/money';
 import { put, remove } from '../../lib/hisab/store';
 import { stamp, type Holding, type Side, type Trade } from '../../lib/hisab/types';
-import { validateTrade } from '../../lib/hisab/validate';
+import { validateTrade, validateTradeRemoval } from '../../lib/hisab/validate';
 import { useHisabContext } from './context';
 import { AccountSelect, AmountInput, DeleteButton, Field } from './fields';
 import h from './hisab.module.css';
@@ -67,6 +67,10 @@ export function TradeForm({
       rule_id: trade?.rule_id ?? null,
       rule_date: trade?.rule_date ?? null,
     });
+    if (!date || date > today) {
+      setError('Pick a date up to today.');
+      return;
+    }
     const problem = validateTrade(book, record);
     if (problem) {
       setError(problem);
@@ -101,7 +105,14 @@ export function TradeForm({
         )}
         <div className={h.fieldRow}>
           <Field label="Date">
-            <input className={h.input} type="date" value={date} required onChange={(event) => setDate(event.target.value)} />
+            <input
+              className={h.input}
+              type="date"
+              value={date}
+              required
+              max={today}
+              onChange={(event) => setDate(event.target.value)}
+            />
           </Field>
           <Field label={labels.amount}>
             <AmountInput value={amountText} onChange={setAmountText} autoFocus />
@@ -145,6 +156,11 @@ export function TradeForm({
             <span />
             <DeleteButton
               onDelete={() => {
+                const problem = validateTradeRemoval(book, trade);
+                if (problem) {
+                  setError(problem);
+                  return;
+                }
                 void remove(trade.id);
                 onClose();
               }}

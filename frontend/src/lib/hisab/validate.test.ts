@@ -10,6 +10,7 @@ import {
   validateHolding,
   validateRule,
   validateTrade,
+  validateTradeRemoval,
 } from './validate';
 
 const bank = account({ name: 'HDFC', opening_date: '2026-06-01' });
@@ -118,6 +119,19 @@ describe('validateHolding and validateTrade', () => {
     expect(validateTrade(invest, close)).toBeNull();
     expect(validateTrade(invest, { ...close, date: '2025-12-31' })).toBe('An FD can’t close before it opens.');
     expect(validateTrade(invest, { ...close, units: 1 })).toBe('FDs have no units.');
+  });
+
+  it('blocks deleting a buy that leaves a later sell short, or a deposit with a closing', () => {
+    const stockBuy = trade({ holding_id: fund.id, units: 100, date: '2026-02-01' });
+    const stockSell = trade({ holding_id: fund.id, side: 'sell', units: 60, date: '2026-03-01' });
+    const stock = bookWith({ accounts: [platform], holdings: [fund], trades: [stockBuy, stockSell] });
+    expect(validateTradeRemoval(stock, stockBuy)).toBe('Deleting this would leave a later sell without units.');
+    expect(validateTradeRemoval(stock, stockSell)).toBeNull();
+
+    const closing = trade({ holding_id: fd.id, side: 'sell', units: null, date: '2027-01-01' });
+    const closed = bookWith({ accounts: [bank], holdings: [fd], trades: [deposit, closing] });
+    expect(validateTradeRemoval(closed, deposit)).toBe('Delete the closing entry first.');
+    expect(validateTradeRemoval(closed, closing)).toBeNull();
   });
 });
 

@@ -22,8 +22,9 @@ export function Invest() {
   const summaries = useMemo(() => summarizeAll(book, today), [book, today]);
   const totals = useMemo(() => totalsOf(summaries), [summaries]);
   const charges = useMemo(() => chargesThisFY(book, today), [book, today]);
-  const visible = summaries.filter((s) => !s.holding.archived && (showClosed || !s.closed));
-  const closedCount = summaries.filter((s) => !s.holding.archived && s.closed).length;
+  // Closed and archived holdings stay hidden until asked for; the tiles still count them (the money is still held).
+  const visible = summaries.filter((s) => showClosed || (!s.closed && !s.holding.archived));
+  const closedCount = summaries.filter((s) => s.closed || s.holding.archived).length;
   const groups = groupHoldings(visible, by);
   const selected = summaries.find((s) => s.holding.id === selectedId) ?? null;
   const groupName = (key: string) => (by === 'type' ? ASSET_LABEL[key as AssetType] : accountName(book, key));
@@ -90,7 +91,7 @@ export function Invest() {
         <div className={h.toolbarEnd}>
           {closedCount > 0 && (
             <button type="button" className={h.link} onClick={() => setShowClosed(!showClosed)}>
-              {showClosed ? 'Hide' : 'Show'} closed ({closedCount})
+              {showClosed ? 'Hide' : 'Show'} closed and archived ({closedCount})
             </button>
           )}
           <button type="button" className={`${ui.btn} ${ui.primary} ${ui.sm}`} onClick={() => setAdding(true)}>
