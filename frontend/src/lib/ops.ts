@@ -363,8 +363,9 @@ export function coalesce(last: QueuedOp, next: QueuedOp): QueuedOp | null {
     return { ...last, payload: next.payload };
   }
   if (last.type === 'hisab_put' && next.type === 'hisab_put') {
-    // The server must still check against the version this device started from.
-    return { ...last, payload: { ...next.payload, base_version: last.payload.base_version } };
+    // A fresh op id, so a push the server already applied under the old id can't swallow this edit.
+    // The queue slot (seq) and the version this device started from stay.
+    return { ...last, op_id: next.op_id, created_at: next.created_at, payload: { ...next.payload, base_version: last.payload.base_version } };
   }
   return null;
 }
