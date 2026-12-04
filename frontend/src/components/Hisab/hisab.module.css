@@ -207,6 +207,7 @@ select.chip { padding-right: 8px; cursor: pointer; }
   border-radius: var(--r-xl); box-shadow: var(--shadow-lg); padding: 16px 18px 18px;
   animation: sheetIn 0.18s cubic-bezier(0.16, 1, 0.3, 1);
 }
+.sheet:focus { outline: none; }
 .sheetWide { width: 560px; }
 @keyframes sheetIn { from { opacity: 0; transform: translateY(10px) scale(0.98); } }
 .grabber { display: none; width: 40px; height: 4px; border-radius: 9px; background: var(--line-strong); margin: 0 auto 12px; }

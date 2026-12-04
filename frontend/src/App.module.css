@@ -64,6 +64,12 @@
   white-space: nowrap;
   flex-shrink: 0;
 }
+/* Phones: the Due card on Overview carries this; the header has no room for it. */
+@media (max-width: 480px) {
+  .duePill {
+    display: none;
+  }
+}
 
 .syncPill {
   display: inline-flex;

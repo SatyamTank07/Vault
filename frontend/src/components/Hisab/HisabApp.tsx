@@ -48,7 +48,8 @@ export default function HisabApp({ userId, tab, onTabChange, actionsRef }: Hisab
     refreshHisab();
   }, [today]);
 
-  useImperativeHandle(actionsRef, () => ({ openQuickAdd: () => setEntryRequest({}) }), []);
+  const ready = hisab.status === 'ready';
+  useImperativeHandle(actionsRef, () => ({ openQuickAdd: () => ready && setEntryRequest({}) }), [ready]);
 
   const context = useMemo<HisabContextValue>(
     () => ({
