@@ -151,6 +151,13 @@ export function withSkipped(rule: Rule, date: DateStr, now: string): Rule {
 /** The earliest pending occurrence (overdue ones first), or null when the rule has ended. */
 export function nextOccurrence(book: Book, userId: string, rule: Rule, today: DateStr): DateStr | null {
   const daysPerStep = rule.frequency === 'weekly' ? 7 : rule.frequency === 'monthly' ? 31 : 366;
-  const horizon = addDays(today, daysPerStep * Math.max(1, rule.interval));
-  return pendingOccurrences(book, userId, rule, horizon)[0]?.date ?? null;
+  const span = daysPerStep * Math.max(1, rule.interval);
+  // Dates can be posted or skipped ahead of time, so widen the window until a pending one shows up.
+  for (let steps = 1; steps <= 64; steps *= 2) {
+    const horizon = addDays(today, span * steps);
+    const next = pendingOccurrences(book, userId, rule, horizon)[0];
+    if (next) return next.date;
+    if (rule.end_date && rule.end_date <= horizon) return null;
+  }
+  return null;
 }

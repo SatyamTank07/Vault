@@ -155,5 +155,6 @@ describe('rule helpers', () => {
     expect(nextOccurrence(bookWith({}), USER, rule, '2026-12-04')).toBe('2026-11-05');
     expect(nextOccurrence(bookWith({}), USER, { ...rule, skipped: ['2026-11-05'] }, '2026-12-04')).toBe('2026-12-05');
     expect(nextOccurrence(bookWith({}), USER, { ...rule, end_date: '2026-11-30', skipped: ['2026-11-05'] }, '2026-12-04')).toBeNull();
+    expect(nextOccurrence(bookWith({}), USER, { ...rule, skipped: ['2026-11-05', '2026-12-05'] }, '2026-12-04')).toBe('2027-01-05');
   });
 });
