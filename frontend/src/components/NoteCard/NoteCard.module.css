@@ -58,6 +58,7 @@
 }
 .rich:empty { display: none; }
 .rich > * + * { margin-top: 6px; }
+.rich a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
 .rich h1, .rich h2, .rich h3 { font-size: 14px; font-weight: 700; color: var(--fg); }
 .rich ul, .rich ol { padding-left: 18px; }
 .rich li + li { margin-top: 3px; }
