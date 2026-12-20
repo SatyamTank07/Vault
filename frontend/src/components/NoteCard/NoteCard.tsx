@@ -125,7 +125,14 @@ export const NoteCard: React.FC<NoteCardProps> = ({
         </div>
 
         <h3 className={styles.title}>{note.title || 'Untitled'}</h3>
-        <div className={styles.rich} dangerouslySetInnerHTML={{ __html: decryptedHtml }} />
+        <div
+          className={styles.rich}
+          // A link opens in a new tab (its own target="_blank") without also opening the note.
+          onClick={(event) => {
+            if ((event.target as HTMLElement).closest('a')) event.stopPropagation();
+          }}
+          dangerouslySetInnerHTML={{ __html: decryptedHtml }}
+        />
       </div>
 
       <footer className={styles.foot}>

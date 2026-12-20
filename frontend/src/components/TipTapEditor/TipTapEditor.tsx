@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Editor,
   EditorContent,
@@ -25,6 +25,8 @@ import {
   Code,
   Strikethrough,
   Image as ImageIcon,
+  Link as LinkIcon,
+  ListCollapse,
 } from 'lucide-react';
 import {
   apiFetch,
@@ -37,6 +39,8 @@ import {
   cacheDecryptedBlobUrl,
   useDecryptedImageUrl,
 } from '../../lib/imageDecryption';
+import { Toggle } from './toggleExtension';
+import { LinkDialog, type LinkDialogValues } from './LinkDialog';
 import styles from './TipTapEditor.module.css';
 
 interface MenuBarProps {
@@ -44,6 +48,13 @@ interface MenuBarProps {
   noteId: string;
   cryptoKey?: CryptoKey | null;
   onUpload?: (url: string) => void;
+  onEditLink: () => void;
+}
+
+interface LinkDialogState {
+  initialUrl: string;
+  askForText: boolean;
+  isEditing: boolean;
 }
 
 const EncryptedImageNodeView: React.FC<NodeViewProps> = ({ node, selected }) => {
@@ -82,7 +93,7 @@ const EncryptedImage = Image.extend({
   },
 });
 
-const MenuBar: React.FC<MenuBarProps> = ({ editor, noteId, cryptoKey, onUpload }) => {
+const MenuBar: React.FC<MenuBarProps> = ({ editor, noteId, cryptoKey, onUpload, onEditLink }) => {
   if (!editor) {
     return null;
   }
@@ -116,6 +127,14 @@ const MenuBar: React.FC<MenuBarProps> = ({ editor, noteId, cryptoKey, onUpload }
       >
         <Strikethrough size={18} />
       </button>
+      <button
+        type="button"
+        onClick={onEditLink}
+        className={editor.isActive('link') ? styles.isActive : ''}
+        title="Link (Cmd/Ctrl+click a link to open it)"
+      >
+        <LinkIcon size={18} />
+      </button>
 
       <div className={styles.divider} />
 
@@ -126,6 +145,14 @@ const MenuBar: React.FC<MenuBarProps> = ({ editor, noteId, cryptoKey, onUpload }
         title="Task List"
       >
         <CheckSquare size={18} />
+      </button>
+      <button
+        type="button"
+        onClick={() => editor.chain().focus().toggleToggleBlock().run()}
+        className={editor.isActive('toggle') ? styles.isActive : ''}
+        title="Toggle (type > and a space)"
+      >
+        <ListCollapse size={18} />
       </button>
 
       <div className={styles.divider} />
@@ -290,7 +317,17 @@ export const TipTapEditor: React.FC<TipTapEditorProps> = ({
 
   const editor = useEditor({
     extensions: [
-      StarterKit,
+      StarterKit.configure({
+        link: {
+          // While editing, a plain click places the cursor; Cmd/Ctrl+click opens (handleClick below).
+          // Read-only notes open links through the anchor's own target="_blank".
+          openOnClick: false,
+          autolink: true,
+          linkOnPaste: true,
+          defaultProtocol: 'https',
+        },
+      }),
+      Toggle,
       TaskList,
       TaskItem.configure({
         nested: true,
@@ -306,6 +343,13 @@ export const TipTapEditor: React.FC<TipTapEditorProps> = ({
       }),
     ],
     editorProps: {
+      handleClick: (view, _pos, event) => {
+        if (!view.editable || !(event.metaKey || event.ctrlKey)) return false;
+        const anchor = (event.target as HTMLElement | null)?.closest('a');
+        if (!anchor || !view.dom.contains(anchor) || !anchor.href) return false;
+        window.open(anchor.href, '_blank', 'noopener,noreferrer');
+        return true;
+      },
       handlePaste: (view, event) => {
         const items = Array.from(event.clipboardData?.items || []);
         const imageItem = items.find((item) => item.type.startsWith('image/'));
@@ -370,13 +414,68 @@ export const TipTapEditor: React.FC<TipTapEditorProps> = ({
     }
   }, [editor, readOnly]);
 
+  const [linkDialog, setLinkDialog] = useState<LinkDialogState | null>(null);
+
+  const openLinkDialog = useCallback(() => {
+    if (!editor) return;
+    const isEditing = editor.isActive('link');
+    setLinkDialog({
+      initialUrl: isEditing ? ((editor.getAttributes('link').href as string | undefined) ?? '') : '',
+      askForText: !isEditing && editor.state.selection.empty,
+      isEditing,
+    });
+  }, [editor]);
+
+  const closeLinkDialog = useCallback(() => {
+    setLinkDialog(null);
+    editor?.commands.focus();
+  }, [editor]);
+
+  const saveLink = useCallback(
+    ({ href, text }: LinkDialogValues) => {
+      if (!editor || !linkDialog) return;
+      setLinkDialog(null);
+      const chain = editor.chain().focus();
+      if (linkDialog.askForText) {
+        // Nothing was selected: insert the text (or the URL itself) already linked.
+        chain
+          .insertContent({ type: 'text', text: text || href, marks: [{ type: 'link', attrs: { href } }] })
+          .run();
+      } else {
+        chain.extendMarkRange('link').setLink({ href }).run();
+      }
+    },
+    [editor, linkDialog]
+  );
+
+  const removeLink = useCallback(() => {
+    setLinkDialog(null);
+    editor?.chain().focus().extendMarkRange('link').unsetLink().run();
+  }, [editor]);
+
   if (!editor) {
     return null;
   }
 
   return (
     <div className={`${styles.editorContainer} ${readOnly ? styles.readOnly : ''}`}>
-      {!readOnly && <MenuBar editor={editor} noteId={noteId} cryptoKey={cryptoKey} onUpload={onUpload} />}
+      {!readOnly && (
+        <MenuBar
+          editor={editor}
+          noteId={noteId}
+          cryptoKey={cryptoKey}
+          onUpload={onUpload}
+          onEditLink={openLinkDialog}
+        />
+      )}
+      {linkDialog && (
+        <LinkDialog
+          {...linkDialog}
+          onSave={saveLink}
+          onRemove={removeLink}
+          onCancel={closeLinkDialog}
+        />
+      )}
       <EditorContent editor={editor} className={styles.editorContent} />
     </div>
   );
