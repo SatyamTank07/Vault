@@ -59,6 +59,19 @@
 .rich:empty { display: none; }
 .rich > * + * { margin-top: 6px; }
 .rich a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+.rich div[data-type="toggle"] { position: relative; padding-left: 16px; }
+.rich div[data-type="toggle"]::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 0.45em;
+  border-style: solid;
+  border-width: 4px 0 4px 6px;
+  border-color: transparent transparent transparent var(--muted);
+  transform: rotate(90deg);
+}
+.rich div[data-type="toggle"][data-open="false"]::before { transform: none; }
+.rich div[data-type="toggle"][data-open="false"] > :not(:first-child) { display: none; }
 .rich h1, .rich h2, .rich h3 { font-size: 14px; font-weight: 700; color: var(--fg); }
 .rich ul, .rich ol { padding-left: 18px; }
 .rich li + li { margin-top: 3px; }

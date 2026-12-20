@@ -26,6 +26,7 @@ import {
   Strikethrough,
   Image as ImageIcon,
   Link as LinkIcon,
+  ListCollapse,
 } from 'lucide-react';
 import {
   apiFetch,
@@ -38,6 +39,7 @@ import {
   cacheDecryptedBlobUrl,
   useDecryptedImageUrl,
 } from '../../lib/imageDecryption';
+import { Toggle } from './toggleExtension';
 import { LinkDialog, type LinkDialogValues } from './LinkDialog';
 import styles from './TipTapEditor.module.css';
 
@@ -143,6 +145,14 @@ const MenuBar: React.FC<MenuBarProps> = ({ editor, noteId, cryptoKey, onUpload, 
         title="Task List"
       >
         <CheckSquare size={18} />
+      </button>
+      <button
+        type="button"
+        onClick={() => editor.chain().focus().toggleToggleBlock().run()}
+        className={editor.isActive('toggle') ? styles.isActive : ''}
+        title="Toggle (type > and a space)"
+      >
+        <ListCollapse size={18} />
       </button>
 
       <div className={styles.divider} />
@@ -317,6 +327,7 @@ export const TipTapEditor: React.FC<TipTapEditorProps> = ({
           defaultProtocol: 'https',
         },
       }),
+      Toggle,
       TaskList,
       TaskItem.configure({
         nested: true,
