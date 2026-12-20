@@ -1,4 +1,4 @@
-# Deploys main to the self-hosted Vault on Satyam's laptop.
+# Deploys main to the self-hosted Vault on Satyam's Mac.
 # Runs only on the self-hosted runner labelled vault-host, only for pushes to main (or a manual run).
 # It never checks out code into the runner: it updates the host clone and rebuilds the vault_prod stack there.
 name: Deploy
@@ -13,8 +13,9 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  HOST_DIR: C:\Satyam\Vault_Project\Vault_Host
-  BACKUP_DIR: C:\Satyam\Vault_Project\Vault_Host_backups
+  # Paths are relative to the runner user's home folder.
+  HOST_DIR_REL: Satyam_Tank/Vault-project/Vault_Host
+  BACKUP_DIR_REL: Satyam_Tank/Vault-project/Vault_Host_backups
   COMPOSE_FILE: docker-compose.prod.yml
   KEEP_BACKUPS: 14
 
@@ -24,56 +25,54 @@ jobs:
     runs-on: [self-hosted, vault-host]
     defaults:
       run:
-        shell: powershell
-        working-directory: C:\Satyam\Vault_Project\Vault_Host
+        shell: bash
     steps:
       - name: Back up the database
         run: |
-          $ErrorActionPreference = 'Stop'
-          $running = docker compose -p vault_prod -f $env:COMPOSE_FILE ps --status running --services db
-          if (-not $running) {
-            Write-Host "Database is not running yet, skipping backup."
+          set -euo pipefail
+          cd "$HOME/$HOST_DIR_REL"
+          backup_dir="$HOME/$BACKUP_DIR_REL"
+          if [ -z "$(docker compose -p vault_prod -f "$COMPOSE_FILE" ps --status running --services db)" ]; then
+            echo "Database is not running yet, skipping backup."
             exit 0
-          }
-          New-Item -ItemType Directory -Force $env:BACKUP_DIR | Out-Null
-          $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
-          $target = Join-Path $env:BACKUP_DIR "vault_$stamp.sql"
-          docker compose -p vault_prod -f $env:COMPOSE_FILE exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -f /tmp/backup.sql'
-          if ($LASTEXITCODE -ne 0) { throw "pg_dump failed" }
-          docker compose -p vault_prod -f $env:COMPOSE_FILE cp db:/tmp/backup.sql $target
-          if ($LASTEXITCODE -ne 0) { throw "copying the backup out of the container failed" }
-          Write-Host "Backup written to $target"
-          Get-ChildItem $env:BACKUP_DIR -Filter 'vault_*.sql' |
-            Sort-Object LastWriteTime -Descending |
-            Select-Object -Skip ([int]$env:KEEP_BACKUPS) |
-            Remove-Item -Force
+          fi
+          mkdir -p "$backup_dir"
+          target="$backup_dir/vault_$(date +%Y%m%d-%H%M%S).sql"
+          docker compose -p vault_prod -f "$COMPOSE_FILE" exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -f /tmp/backup.sql'
+          docker compose -p vault_prod -f "$COMPOSE_FILE" cp db:/tmp/backup.sql "$target"
+          echo "Backup written to $target"
+          # Keep the newest $KEEP_BACKUPS timestamped dumps (vault_YYYYMMDD-HHMMSS.sql). Hand-named dumps such as
+          # vault_20261219-final-before-move.sql don't match the pattern and are never deleted.
+          ls -1t "$backup_dir"/vault_[0-9]*-[0-9]*.sql | tail -n +$((KEEP_BACKUPS + 1)) | while IFS= read -r old; do rm -f "$old"; done
 
       - name: Update the host clone to main
         run: |
+          set -euo pipefail
+          cd "$HOME/$HOST_DIR_REL"
           git fetch origin main
-          if ($LASTEXITCODE -ne 0) { exit 1 }
           git reset --hard origin/main
-          if ($LASTEXITCODE -ne 0) { exit 1 }
           git log -1 --oneline
 
       - name: Rebuild and start the stack
         run: |
-          docker compose -p vault_prod -f $env:COMPOSE_FILE up -d --build --remove-orphans
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-          docker image prune -f | Out-Null
+          set -euo pipefail
+          cd "$HOME/$HOST_DIR_REL"
+          docker compose -p vault_prod -f "$COMPOSE_FILE" up -d --build --remove-orphans
+          docker image prune -f > /dev/null
 
       - name: Wait for the health check
         run: |
-          $port = 47800
-          $envFile = Join-Path $env:HOST_DIR '.env'
-          $line = Select-String -Path $envFile -Pattern '^VAULT_PORT=(\d+)' -ErrorAction SilentlyContinue
-          if ($line) { $port = $line.Matches[0].Groups[1].Value }
-          for ($i = 0; $i -lt 30; $i++) {
-            try {
-              $res = Invoke-RestMethod "http://127.0.0.1:$port/health" -TimeoutSec 3
-              if ($res.status -eq 'healthy') { Write-Host "Vault is healthy on port $port"; exit 0 }
-            } catch {}
-            Start-Sleep -Seconds 2
-          }
-          docker compose -p vault_prod -f $env:COMPOSE_FILE logs --tail 50 backend web
-          throw "Vault did not become healthy on port $port"
+          set -uo pipefail
+          cd "$HOME/$HOST_DIR_REL"
+          port=$(sed -nE 's/^VAULT_PORT=([0-9]+).*/\1/p' .env | head -1)
+          port=${port:-47800}
+          for i in $(seq 1 30); do
+            if curl -fsS --max-time 3 "http://127.0.0.1:$port/health" | grep -q '"healthy"'; then
+              echo "Vault is healthy on port $port"
+              exit 0
+            fi
+            sleep 2
+          done
+          docker compose -p vault_prod -f "$COMPOSE_FILE" logs --tail 50 backend web
+          echo "Vault did not become healthy on port $port"
+          exit 1
