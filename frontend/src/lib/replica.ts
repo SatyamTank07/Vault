@@ -933,7 +933,8 @@ async function requeue(userId: string, replaced: QueuedOp, op: QueuedOp) {
   op.seq = await putOutboxOp(userId, op);
 }
 
-async function addPage(page: NewPage) {
+/** Store a page built from another one (a copy, or one brought back) and queue it. */
+export async function addPage(page: NewPage) {
   await enqueue('page_meta', { id: page.id, meta: page.meta, base_version: null }, { fields: null });
   await savePageContent(page.id, page.body, {
     held: { rev: null, version: 0 },
@@ -943,7 +944,8 @@ async function addPage(page: NewPage) {
   });
 }
 
-async function copyImageTo(path: string, pageId: string): Promise<string | null> {
+/** Copy an image into another page. Null if neither this device nor the server has it. */
+export async function copyImageTo(path: string, pageId: string): Promise<string | null> {
   let data = await readLocalImage(path);
   if (!data) {
     const response = await apiFetch(path, {}, { suppressUnauthorizedEvent: true });

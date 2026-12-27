@@ -116,8 +116,11 @@ export interface PageBodyInfo {
   id: string;
   /** The server version `body` is, or for unsynced changes the version they started from. */
   body_version: number;
-  /** 1: changed here and not confirmed by the server yet. (A number, so it can be indexed.) */
-  pending: 0 | 1;
+  /**
+   * 1: changed here and not confirmed by the server yet. 2: the server refused it, so it only
+   * exists here until the next save. (A number, so it can be indexed.)
+   */
+  pending: 0 | 1 | 2;
   /** New for every change of content, whether saved here or downloaded. */
   rev: string;
 }
@@ -125,8 +128,6 @@ export interface PageBodyInfo {
 export interface LocalPageBody extends PageBodyInfo {
   /** Compressed ciphertext ('v1z:...'). */
   body: string;
-  /** The server refused this content; it stays here until the next save. */
-  rejected?: boolean;
 }
 
 interface VaultDB extends DBSchema {
@@ -149,6 +150,7 @@ const DATA_STORES = [...V1_STORES, 'tags'] as const;
 const CACHED_USER_KEY = 'vault_cached_user';
 const HISAB_CURSOR_KEY = 'hisab_cursor';
 const PAGES_CURSOR_KEY = 'pages_cursor';
+const PAGES_RECENT_KEY = 'pages_recent';
 
 const dbName = (userId: string) => `vault-${userId}`;
 const openConnections = new Map<string, Promise<IDBPDatabase<VaultDB>>>();
@@ -358,6 +360,18 @@ export async function savePageRows(userId: string, rows: PageRow[], cursor?: num
   await tx.done;
 }
 
+/** Ids of the pages last opened on this device, newest first. */
+export async function getRecentPages(userId: string): Promise<string[]> {
+  const db = await openLocalDb(userId);
+  const ids = await db.get('meta', PAGES_RECENT_KEY);
+  return Array.isArray(ids) ? (ids as string[]) : [];
+}
+
+export async function putRecentPages(userId: string, ids: string[]): Promise<void> {
+  const db = await openLocalDb(userId);
+  await db.put('meta', ids, PAGES_RECENT_KEY);
+}
+
 export async function getPageBody(userId: string, id: string): Promise<LocalPageBody | undefined> {
   const db = await openLocalDb(userId);
   return db.get('pageBodies', id);
@@ -370,7 +384,7 @@ export async function listPageBodies(userId: string): Promise<Map<string, PageBo
   let cursor = await db.transaction('pageBodies').store.index('info').openKeyCursor();
   while (cursor) {
     const [id, body_version, pending, rev] = cursor.key;
-    result.set(id, { id, body_version, pending: pending ? 1 : 0, rev });
+    result.set(id, { id, body_version, pending: pending as PageBodyInfo['pending'], rev });
     cursor = await cursor.continue();
   }
   return result;
@@ -429,7 +443,7 @@ export async function settlePageBody(
   const tx = db.transaction('pageBodies', 'readwrite');
   const known = await tx.store.get(id);
   if (known && known.rev === rev) {
-    if (outcome === 'rejected') await tx.store.put({ ...known, rejected: true });
+    if (outcome === 'rejected') await tx.store.put({ ...known, pending: 2 });
     else await tx.store.put({ ...known, pending: 0, body_version: outcome.version ?? known.body_version });
   }
   await tx.done;

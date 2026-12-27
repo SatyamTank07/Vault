@@ -100,7 +100,7 @@ export const TagManager: React.FC<{ onClose: () => void }> = ({ onClose }) => {
       <ConfirmModal
         isOpen={doomed !== null}
         title="Delete tag"
-        message={`"${doomed?.name ?? ''}" will be removed from every note. The notes are kept.`}
+        message={`"${doomed?.name ?? ''}" will be removed from everything that has it. Your notes and pages are kept.`}
         confirmText="Delete tag"
         onCancel={() => setDoomed(null)}
         onConfirm={() => {

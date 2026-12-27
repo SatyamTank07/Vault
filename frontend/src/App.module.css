@@ -38,7 +38,7 @@
   place-items: center;
 }
 .brandName { font-size: 17px; font-weight: 700; letter-spacing: -0.02em; color: var(--fg); }
-/* The brand doubles as the Notes / Hisab switcher. */
+/* The brand doubles as the switcher between Task, Notes and Hisab. */
 .brandBtn {
   display: flex;
   align-items: center;
@@ -48,7 +48,6 @@
   border-radius: var(--r-md);
 }
 .brandBtn:hover, .brandBtn[aria-expanded="true"] { background: var(--subtle); }
-.brandApp { color: var(--muted); font-weight: 600; font-size: 15px; }
 .caret { color: var(--muted); flex-shrink: 0; }
 .duePill {
   display: inline-flex;
@@ -114,6 +113,31 @@
   flex-shrink: 0;
 }
 .avatar:hover, .avatar[aria-expanded="true"] { border-color: var(--accent-line); color: var(--accent); }
+
+/* Opens the search of Notes; looks like Task's search field. */
+.pageSearch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 1 270px;
+  min-width: 36px;
+  height: 36px;
+  padding: 0 10px 0 12px;
+  border-radius: 999px;
+  background: var(--subtle);
+  color: var(--muted);
+  text-align: left;
+}
+.pageSearch:hover { color: var(--fg-2); }
+.pageSearch svg { flex-shrink: 0; }
+.pageSearch span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pageSearch kbd {
+  font: 600 11px var(--font);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  padding: 1px 6px;
+  border-radius: var(--r-sm);
+}
 
 /* Floating New note button; phones only (the header has the labelled one). */
 .fab {
@@ -246,15 +270,18 @@
 }
 @media (max-width: 700px) {
   .hdr { gap: 8px; }
+  /* An open page in Notes has its own bar. */
+  .hdr.pageOpen, .fab.pageOpen { display: none; }
+  .pageSearch { flex: 0 0 36px; padding: 0; justify-content: center; }
+  .pageSearch span, .pageSearch kbd { display: none; }
   .brand { margin-right: 0; }
   .brandName { display: none; }
-  .brandApp { display: none; }
   .segLabel { display: none; }
   .hdrActions { gap: 4px; }
   .pillText { display: none; }
   .syncPill { padding: 3px 8px; }
   .hdrBtn.hdrNew { display: none; }
-  .fab { display: grid; }
+  .fab:not(.pageOpen) { display: grid; }
   .cards { gap: 14px; }
   .lightboxOverlay { backdrop-filter: none; -webkit-backdrop-filter: none; }
 }

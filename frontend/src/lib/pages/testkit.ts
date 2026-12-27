@@ -227,11 +227,11 @@ async function makeDevice(
   const load = async () => {
     switchTo();
     vi.resetModules();
-    const [replica, store, body, db, cryptoLib] = await Promise.all([
-      import('../replica'), import('./store'), import('./body'), import('../localDb'), import('../crypto'),
+    const [replica, store, body, db, cryptoLib, session] = await Promise.all([
+      import('../replica'), import('./store'), import('./body'), import('../localDb'), import('../crypto'), import('./session'),
     ]);
     cryptoLib.setActiveVaultKey(key);
-    return { replica, store, body, db, cryptoLib };
+    return { replica, store, body, db, cryptoLib, session };
   };
   let app = await load();
 

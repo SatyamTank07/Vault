@@ -69,7 +69,8 @@ async function moveContent(plain: string, fromId: string, toId: string, copyImag
   return moved;
 }
 
-async function buildPage(meta: PageMeta, body: string, fromId: string, key: CryptoKey, copyImage: CopyImage): Promise<NewPage> {
+/** A new page holding `body`, the content of page `fromId`, with its own copies of the images. */
+export async function buildPage(meta: PageMeta, body: string, fromId: string, key: CryptoKey, copyImage: CopyImage): Promise<NewPage> {
   const id = crypto.randomUUID();
   const sealedMeta = await sealMeta(meta, key);
   let plain: string;

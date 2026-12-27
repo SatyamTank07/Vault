@@ -1,7 +1,8 @@
 import { decryptCompressed, encryptCompressed, getActiveVaultKey } from '../crypto';
 import type { HeldBody } from '../localDb';
-import { readPageContent, savePageContent } from '../replica';
-import { sealMeta } from './conflicts';
+import { addPage, copyImageTo, readPageContent, savePageContent } from '../replica';
+import { buildPage, sealMeta } from './conflicts';
+import { createPage, metaOf, newPageMeta, pagesSettled, type Page } from './store';
 import { PAGE_MAX_BODY, parseBody, type PageBody, type PageMeta } from './types';
 
 /** The content is over the server's limit, so it was not saved. */
@@ -57,4 +58,38 @@ export async function saveBody(
     uploads,
   });
   return { held: { rev, version: held.version }, size: sealed.length };
+}
+
+/** Make a doc that already has content. Throws PageTooLargeError without creating anything. */
+export async function createDoc(details: Partial<PageMeta>, html: string): Promise<string> {
+  const key = getActiveVaultKey();
+  if (!key) throw new Error('Vault is locked.');
+  const id = crypto.randomUUID();
+  const meta = newPageMeta('doc', details);
+  const content: PageBody = { v: 1, type: 'doc', content: html };
+  const [sealedMeta, body] = await Promise.all([sealMeta(meta, key), encryptCompressed(JSON.stringify(content), key)]);
+  if (body.length > PAGE_MAX_BODY) throw new PageTooLargeError(body.length);
+  await addPage({ id, meta: sealedMeta, body, uploads: [] });
+  await pagesSettled();
+  return id;
+}
+
+/** Copy a page, images included. Returns the new page's id. */
+export async function duplicatePage(page: Page): Promise<string> {
+  const key = getActiveVaultKey();
+  if (!key) throw new Error('Vault is locked.');
+  const meta: PageMeta = {
+    ...metaOf(page),
+    title: `${page.title || 'Untitled'} copy`,
+    pinned: false,
+    conflict_of: null,
+    created_at: new Date().toISOString(),
+  };
+  if (page.content === 'empty') return createPage(page.type, meta);
+  const stored = await readPageContent(page.id);
+  if (!stored) throw new Error("This page hasn't reached this device yet.");
+  const copy = await buildPage(meta, stored.body, page.id, key, copyImageTo);
+  await addPage(copy);
+  await pagesSettled();
+  return copy.id;
 }

@@ -186,13 +186,13 @@ export function closePages() {
   if (state.status !== 'closed') setState(CLOSED);
 }
 
-function subscribe(listener: () => void) {
+export function subscribePages(listener: () => void) {
   listeners.add(listener);
   return () => listeners.delete(listener);
 }
 
 export function usePages(): PagesState {
-  return useSyncExternalStore(subscribe, () => state);
+  return useSyncExternalStore(subscribePages, () => state);
 }
 
 export function getPages(): PagesState {
@@ -224,9 +224,11 @@ async function writeMeta(id: string, meta: Meta, fields: string[] | null) {
   await queue;
 }
 
-export async function createPage(type: PageType, details: Partial<PageMeta> = {}): Promise<string> {
-  const id = crypto.randomUUID();
-  const meta: PageMeta = {
+/** Resolves once changes made so far show in the view. */
+export const pagesSettled = () => queue;
+
+export function newPageMeta(type: PageType, details: Partial<PageMeta> = {}): PageMeta {
+  return {
     title: '',
     folder_id: null,
     tag_ids: [],
@@ -238,7 +240,11 @@ export async function createPage(type: PageType, details: Partial<PageMeta> = {}
     kind: 'page',
     type,
   };
-  await writeMeta(id, meta, null);
+}
+
+export async function createPage(type: PageType, details: Partial<PageMeta> = {}): Promise<string> {
+  const id = crypto.randomUUID();
+  await writeMeta(id, newPageMeta(type, details), null);
   return id;
 }
 
