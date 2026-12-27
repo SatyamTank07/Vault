@@ -1,9 +1,10 @@
 import React from 'react';
-import { CornerDownRight, Pencil, Repeat, Trash2 } from 'lucide-react';
+import { Calendar, CornerDownRight, Pencil, Pin, Repeat, Trash2 } from 'lucide-react';
 import { useDecryptedHtml } from '../../lib/imageDecryption';
 import { checklistProgress, describeRecurrence, formatNoteDate, isTask as isTaskNote } from '../../lib/noteText';
-import { DateChip } from '../ui/DateChip';
 import { StatusPill } from '../ui/StatusControl';
+import { TagDots } from '../Tags/TagChips';
+import { useTags } from '../../lib/tags';
 import ui from '../ui/ui.module.css';
 import styles from './NoteCard.module.css';
 
@@ -23,12 +24,15 @@ export interface Note {
   end_date?: string | null;
   parent_note_id?: string | null;
   canvas_only?: boolean;
+  tag_ids?: string[];
+  pinned?: boolean;
 }
 
 interface NoteCardProps {
   note: Note;
   onOpen: (note: Note) => void;
   onDelete: (id: string) => void;
+  onTogglePin?: (note: Note) => void;
   onUpdateSchedule?: (noteId: string, date: string | null, time: string | null, status: string) => void;
   /** Open the editor with its schedule popover (repeat, time, end date). */
   onEditSchedule?: (note: Note) => void;
@@ -44,6 +48,7 @@ export const NoteCard: React.FC<NoteCardProps> = ({
   note,
   onOpen,
   onDelete,
+  onTogglePin,
   onUpdateSchedule,
   onEditSchedule,
   cryptoKey,
@@ -52,13 +57,14 @@ export const NoteCard: React.FC<NoteCardProps> = ({
   const decryptedHtml = useDecryptedHtml(note.content || '', cryptoKey);
   const isTask = isTaskNote(note);
   const isDone = isTask && note.status === 'done';
+  const isSkipped = isTask && note.status === 'skipped';
+  const tags = useTags();
   const progress = checklistProgress(note.content || '');
-  const edited = Boolean(note.updated_at && note.updated_at !== note.created_at);
   const repeatLabel = note.recurrence_rule ? `Repeats: ${describeRecurrence(note)}. Edit` : 'Set repeat';
 
   return (
     <article
-      className={`${styles.card} ${isDone ? styles.done : ''}`}
+      className={`${styles.card} ${isDone ? styles.done : ''} ${isSkipped ? styles.skipped : ''}`}
       onClick={() => onOpen(note)}
       tabIndex={0}
       aria-label={`Note: ${note.title || 'Untitled'}`}
@@ -70,8 +76,62 @@ export const NoteCard: React.FC<NoteCardProps> = ({
       }}
     >
       <div className={styles.body}>
-        <div className={styles.top}>
-          <div className={styles.chips}>
+        <div className={styles.head}>
+          <h3 className={styles.title}>{note.title || 'Untitled'}</h3>
+          {onTogglePin && (
+            <button
+              type="button"
+              className={`${ui.iconBtn} ${ui.iconSm} ${styles.pin} ${note.pinned ? `${ui.on} ${styles.pinned}` : ''}`}
+              onClick={(event) => {
+                event.stopPropagation();
+                onTogglePin(note);
+              }}
+              aria-pressed={Boolean(note.pinned)}
+              title={note.pinned ? 'Unpin' : 'Pin to top'}
+              aria-label={note.pinned ? 'Unpin note' : 'Pin note to top'}
+            >
+              <Pin size={14} />
+            </button>
+          )}
+          {note.scheduled_date && onEditSchedule && (
+            <button
+              type="button"
+              className={`${ui.iconBtn} ${ui.iconSm} ${note.recurrence_rule ? ui.on : ''}`}
+              onClick={(event) => {
+                event.stopPropagation();
+                onEditSchedule(note);
+              }}
+              title={repeatLabel}
+              aria-label={repeatLabel}
+            >
+              <Repeat size={14} />
+            </button>
+          )}
+        </div>
+
+        <div className={styles.meta}>
+          {isTask && (
+            <StatusPill
+              status={note.status}
+              label={note.title}
+              onChange={
+                onUpdateSchedule
+                  ? (next) => onUpdateSchedule(note.id, note.scheduled_date, note.scheduled_time, next)
+                  : undefined
+              }
+            />
+          )}
+          {note.scheduled_date && (
+            <span className={`${ui.dateChip} ${ui.dateSet}`}>
+              <Calendar size={12} />
+              {formatNoteDate(note)}
+            </span>
+          )}
+          {!isTask && <span className="tnum">Note · {formatCreated(note.created_at)}</span>}
+        </div>
+
+        {(note.canvas_name || parentNote) && (
+          <div className={styles.meta}>
             {note.canvas_name && <span className={`${ui.chip} ${ui.chipCanvas}`}>{note.canvas_name}</span>}
             {parentNote && (
               <button
@@ -87,44 +147,9 @@ export const NoteCard: React.FC<NoteCardProps> = ({
                 <span className={ui.chipLabel}>{parentNote.title || 'Untitled'}</span>
               </button>
             )}
-            {isTask && (
-              <StatusPill
-                status={note.status}
-                label={note.title}
-                onChange={
-                  onUpdateSchedule
-                    ? (next) => onUpdateSchedule(note.id, note.scheduled_date, note.scheduled_time, next)
-                    : undefined
-                }
-              />
-            )}
           </div>
-          <div className={styles.tools}>
-            {note.scheduled_date && onEditSchedule && (
-              <button
-                type="button"
-                className={`${ui.iconBtn} ${ui.iconSm} ${note.recurrence_rule ? ui.on : ''}`}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  onEditSchedule(note);
-                }}
-                title={repeatLabel}
-                aria-label={repeatLabel}
-              >
-                <Repeat size={14} />
-              </button>
-            )}
-            {onUpdateSchedule && (
-              <DateChip
-                date={note.scheduled_date}
-                text={formatNoteDate(note)}
-                onChange={(date) => onUpdateSchedule(note.id, date, date ? note.scheduled_time : null, note.status || 'todo')}
-              />
-            )}
-          </div>
-        </div>
+        )}
 
-        <h3 className={styles.title}>{note.title || 'Untitled'}</h3>
         <div
           className={styles.rich}
           // A link opens in a new tab (its own target="_blank") without also opening the note.
@@ -136,10 +161,7 @@ export const NoteCard: React.FC<NoteCardProps> = ({
       </div>
 
       <footer className={styles.foot}>
-        <span className="tnum">
-          {formatCreated(note.created_at)}
-          {edited ? ' · Edited' : ''}
-        </span>
+        <TagDots tags={tags} ids={note.tag_ids} />
         {progress && (
           <span className={`${styles.progress} tnum`} title="Checklist progress">
             <span className={styles.bar}>

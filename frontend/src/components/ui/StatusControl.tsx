@@ -5,11 +5,13 @@ import { normalizeStatus, STATUS_LABELS, type TaskStatus } from '../../lib/noteT
 import { statusClass } from './statusClass';
 import ui from './ui.module.css';
 
-const STATUS_ORDER: TaskStatus[] = ['todo', 'in_progress', 'done'];
+const STATUS_ORDER: TaskStatus[] = ['todo', 'in_progress', 'done', 'not_done', 'skipped'];
 const DOT_VAR: Record<TaskStatus, string> = {
   todo: 'var(--todo-dot)',
   in_progress: 'var(--prog-dot)',
   done: 'var(--done-dot)',
+  not_done: 'var(--miss-dot)',
+  skipped: 'var(--skip-dot)',
 };
 
 interface StatusControlProps {
@@ -62,7 +64,7 @@ function StatusMenu({
   );
 }
 
-/** "● In progress ⌄" pill that opens the shared To do / In progress / Done menu. */
+/** "● In progress ⌄" pill that opens the shared status menu. */
 export const StatusPill: React.FC<StatusControlProps & { large?: boolean }> = ({ status, onChange, label, large }) => {
   const current = normalizeStatus(status);
   const { anchor, close, toggle } = useStatusMenu(onChange);

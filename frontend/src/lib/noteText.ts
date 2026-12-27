@@ -1,12 +1,14 @@
 // Plain-text and date helpers shared by the grid, search, canvas and schedule views.
 // Note text is only readable after decryption, so all of this runs client-side.
 
-export type TaskStatus = 'todo' | 'in_progress' | 'done';
+export type TaskStatus = 'todo' | 'in_progress' | 'done' | 'not_done' | 'skipped';
 
 export const STATUS_LABELS: Record<TaskStatus, string> = {
   todo: 'To do',
   in_progress: 'In progress',
   done: 'Done',
+  not_done: 'Not done',
+  skipped: 'Skip',
 };
 
 const RECURRENCE_LABELS: Record<string, string> = {
@@ -16,7 +18,7 @@ const RECURRENCE_LABELS: Record<string, string> = {
 };
 
 export function normalizeStatus(status: string | null | undefined): TaskStatus {
-  return status === 'in_progress' || status === 'done' ? status : 'todo';
+  return status && Object.hasOwn(STATUS_LABELS, status) ? (status as TaskStatus) : 'todo';
 }
 
 interface ScheduleLike {
@@ -80,7 +82,14 @@ export function formatTime(time: string): string {
 /** "Mar 4 – Mar 9" for a span, or a single date. */
 export function formatDateRange(start: string, end?: string | null): string {
   if (!end || end === start) return formatShortDate(start);
-  return `${formatShortDate(start)} – ${formatShortDate(end)}`;
+  const from = parseIsoDate(start);
+  const to = parseIsoDate(end);
+  if (from.getFullYear() !== to.getFullYear()) return `${formatShortDate(start)} – ${formatShortDate(end)}`;
+  // Same year: say it once, and the month once too when both days fall in it.
+  const month = (date: Date) => date.toLocaleDateString('en-US', { month: 'short' });
+  const tail = from.getMonth() === to.getMonth() ? `${to.getDate()}` : `${month(to)} ${to.getDate()}`;
+  const year = from.getFullYear() !== new Date().getFullYear() ? `, ${from.getFullYear()}` : '';
+  return `${month(from)} ${from.getDate()} – ${tail}${year}`;
 }
 
 /** The date text shown on chips: range, then time. Empty when the note has no date. */

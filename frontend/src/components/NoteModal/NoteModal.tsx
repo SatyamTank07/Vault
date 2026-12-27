@@ -9,8 +9,10 @@ import { referencedUploads } from '../../lib/api';
 import { extractUploadKey } from '../../lib/imageDecryption';
 import { discardUpload } from '../../lib/replica';
 import { getParentCandidates } from '../../lib/noteTree';
-import { normalizeStatus, STATUS_LABELS } from '../../lib/noteText';
-import { statusClass } from '../ui/statusClass';
+import { StatusPill } from '../ui/StatusControl';
+import { TagPicker } from '../Tags/TagPicker';
+import { TagChips } from '../Tags/TagChips';
+import { useTags } from '../../lib/tags';
 import ui from '../ui/ui.module.css';
 
 interface NoteModalProps {
@@ -134,6 +136,8 @@ export const NoteModal: React.FC<NoteModalProps> = ({
   const [recurrenceEndDate, setRecurrenceEndDate] = useState<string | null>(null);
   const [parentNoteId, setParentNoteId] = useState<string | null>(null);
   const [canvasOnly, setCanvasOnly] = useState(false);
+  const [tagIds, setTagIds] = useState<string[]>([]);
+  const tags = useTags();
   const [isParentPickerOpen, setIsParentPickerOpen] = useState(false);
   const parentPickerRef = useRef<HTMLDivElement>(null);
 
@@ -184,6 +188,7 @@ export const NoteModal: React.FC<NoteModalProps> = ({
       setRecurrenceEndDate(initialData?.recurrence_end_date || null);
       setParentNoteId(initialData?.id ? initialData.parent_note_id ?? null : defaultParentId);
       setCanvasOnly(initialData?.id ? Boolean(initialData.canvas_only) : defaultCanvasOnly);
+      setTagIds(initialData?.tag_ids ?? []);
       setIsParentPickerOpen(false);
       setIsPopoverOpen(initialPopover === 'schedule');
       setShowConfirmDiscard(false);
@@ -227,6 +232,7 @@ export const NoteModal: React.FC<NoteModalProps> = ({
     if ((recurrenceEndDate || null) !== initialRecurrenceEndDate) return true;
 
     if (parentNoteId !== initialParentId) return true;
+    if ([...tagIds].sort().join() !== [...(initialData?.tag_ids ?? [])].sort().join()) return true;
     if (effectiveCanvasOnly !== initialCanvasOnly) return true;
 
     return false;
@@ -242,6 +248,7 @@ export const NoteModal: React.FC<NoteModalProps> = ({
     recurrenceEndDate,
     parentNoteId,
     effectiveCanvasOnly,
+    tagIds,
     initialParentId,
     initialCanvasOnly,
     initialStatus,
@@ -397,10 +404,6 @@ export const NoteModal: React.FC<NoteModalProps> = ({
     }
   };
 
-  const handleCycleStatus = () => {
-    setStatus((prev) => (prev === 'todo' ? 'in_progress' : prev === 'in_progress' ? 'done' : 'todo'));
-  };
-
   const handleAddDateClick = () => {
     if (!scheduledDate) {
       setScheduledDate(todayStr);
@@ -431,6 +434,7 @@ export const NoteModal: React.FC<NoteModalProps> = ({
       recurrence_end_date: recurrenceEndDate,
       parent_note_id: parentNoteId,
       canvas_only: effectiveCanvasOnly,
+      tag_ids: tagIds,
     });
     onClose();
   };
@@ -502,18 +506,10 @@ export const NoteModal: React.FC<NoteModalProps> = ({
                 <span>{status ? 'Task' : 'Make task'}</span>
               </button>
 
-              {status && (
-                <button
-                  type="button"
-                  className={`${ui.pill} ${ui.pillLg} ${statusClass(status)}`}
-                  onClick={handleCycleStatus}
-                  title="Change status"
-                  aria-label={`Status: ${STATUS_LABELS[normalizeStatus(status)]}. Change status`}
-                >
-                  <span className={ui.pillDot} />
-                  {STATUS_LABELS[normalizeStatus(status)]}
-                </button>
-              )}
+              {status && <StatusPill large status={status} onChange={setStatus} />}
+
+              <TagPicker selected={tagIds} onChange={setTagIds} className={styles.taskTogglePill} />
+              <TagChips tags={tags} ids={tagIds} />
 
               <button
                 type="button"

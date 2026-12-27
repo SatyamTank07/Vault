@@ -18,10 +18,13 @@ export const DateChip: React.FC<DateChipProps> = ({ date, text, onChange }) => {
     event.stopPropagation();
     const input = inputRef.current;
     if (!input) return;
+    // Safari only dismisses the calendar when its input loses focus, and showPicker doesn't give
+    // it any; so focus it first, and drop focus on the next press elsewhere.
+    input.focus({ preventScroll: true });
+    document.addEventListener('pointerdown', () => input.blur(), { capture: true, once: true });
     try {
       input.showPicker();
     } catch {
-      input.focus();
       input.click();
     }
   };

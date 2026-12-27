@@ -17,7 +17,7 @@ export function AuthLayout({ children, wide }: AuthLayoutProps) {
           <span className={styles.brandMark}>
             <Lock size={16} />
           </span>
-          <span className={styles.brandName}>Vault</span>
+          <span className={styles.brandName}>Task</span>
         </div>
         <main className={`${styles.card} ${wide ? styles.cardWide : ''}`}>{children}</main>
         <p className={styles.footnote}>

@@ -108,6 +108,8 @@
 .s_todo .pillDot { background: var(--todo-dot); }
 .s_in_progress { color: var(--prog-fg); background: var(--prog-bg); border-color: var(--prog-line); }
 .s_done { color: var(--done-fg); background: var(--done-bg); border-color: var(--done-line); }
+.s_not_done { color: var(--miss-fg); background: var(--miss-bg); border-color: var(--miss-line); }
+.s_skipped { color: var(--skip-fg); background: var(--skip-bg); border-color: var(--skip-line); border-style: dashed; }
 
 .sdot {
   width: 18px;

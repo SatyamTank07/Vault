@@ -62,6 +62,7 @@ class NoteBase(BaseModel):
 
 
 class NoteCreate(NoteBase):
+    pinned: bool = False
     id: Optional[str] = None
     scheduled_date: Optional[date] = None
     scheduled_time: Optional[str] = None
@@ -72,6 +73,7 @@ class NoteCreate(NoteBase):
     recurrence_end_date: Optional[date] = None
     parent_note_id: Optional[str] = None
     canvas_only: bool = False
+    tag_ids: Optional[list[str]] = None
     # Filenames in this note's upload folder that the content still uses; see crud.prune_note_uploads.
     referenced_uploads: Optional[list[str]] = None
 
@@ -79,7 +81,9 @@ class NoteCreate(NoteBase):
 
 
 class NoteUpdate(BaseModel):
+    pinned: Optional[bool] = None
     title: Optional[str] = None
+    tag_ids: Optional[list[str]] = None
     content: Optional[str] = None
     scheduled_date: Optional[date] = None
     scheduled_time: Optional[str] = None
@@ -110,6 +114,7 @@ class NoteParentUpdate(BaseModel):
 
 
 class NoteResponse(NoteBase):
+    pinned: bool = False
     id: str
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
@@ -123,6 +128,7 @@ class NoteResponse(NoteBase):
     end_date: Optional[date] = None
     parent_note_id: Optional[str] = None
     canvas_only: bool = False
+    tag_ids: list[str] = []
     content_version: int = 1
 
     class Config:
@@ -280,6 +286,15 @@ class SnapshotCanvasNode(BaseModel):
         from_attributes = True
 
 
+class TagResponse(BaseModel):
+    id: str
+    name: str
+    color: str
+
+    class Config:
+        from_attributes = True
+
+
 class SnapshotResponse(BaseModel):
     """Everything the user owns, so the client can keep an offline copy."""
 
@@ -288,6 +303,7 @@ class SnapshotResponse(BaseModel):
     canvases: list[CanvasListResponse]
     canvas_nodes: list[SnapshotCanvasNode]
     occurrences: list[OccurrenceResponse]
+    tags: list[TagResponse] = []
     # URLs of the user's uploaded (encrypted) images, so a device can keep them offline.
     uploads: list[str] = []
 

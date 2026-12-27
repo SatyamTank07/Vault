@@ -271,3 +271,8 @@
 @media (max-width: 700px) {
   .hz { min-height: 300px; }
 }
+
+.bar.stMissed { border-color: var(--miss-line); background: var(--miss-bg); }
+.marker.stMissed { background: var(--miss-dot); }
+.trackDot.stMissed { border-color: var(--miss-dot); background: var(--miss-dot); }
+.bar.stSkipped, .marker.stSkipped, .trackDot.stSkipped { opacity: 0.5; }

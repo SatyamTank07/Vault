@@ -4,6 +4,7 @@ from datetime import date, datetime, timedelta, timezone
 
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm.attributes import flag_modified
 
 import models
 import schemas
@@ -216,6 +217,8 @@ def create_note(db: Session, user_id: str, note: schemas.NoteCreate):
         recurrence_interval=note.recurrence_interval if note.recurrence_interval is not None else 1,
         recurrence_end_date=note.recurrence_end_date,
         canvas_only=note.canvas_only,
+        tag_ids=note.tag_ids or [],
+        pinned=note.pinned,
     )
     parent = None
     if note.parent_note_id:
@@ -241,6 +244,12 @@ def update_note(db: Session, user_id: str, note_id: str, note: schemas.NoteUpdat
         referenced_uploads = update_data.pop("referenced_uploads", None)
         if update_data.get("canvas_only") is None:
             update_data.pop("canvas_only", None)
+        if update_data.get("tag_ids") is None:
+            update_data.pop("tag_ids", None)
+        if update_data.get("pinned") is None:
+            update_data.pop("pinned", None)
+        elif set(update_data) == {"pinned"}:
+            flag_modified(db_note, "updated_at")  # pinning isn't an edit; don't reorder the grid
         if any(key in update_data and update_data[key] != getattr(db_note, key) for key in ("title", "content")):
             db_note.content_version = (db_note.content_version or 1) + 1
             db_note.content_writer = writer
@@ -1107,6 +1116,23 @@ def get_hisab_changes(db: Session, user_id: str, since: int, limit: int) -> dict
     }
 
 
+def _owned_tag(db: Session, user_id: str, tag_id: str):
+    return db.query(models.Tag).filter(models.Tag.id == tag_id, models.Tag.user_id == user_id).first()
+
+
+def delete_tag(db: Session, user_id: str, tag_id: str) -> None:
+    """Delete a tag and take it off every note that had it."""
+    tag = _owned_tag(db, user_id, tag_id)
+    if tag is None:
+        return
+    for note in db.query(models.Note).filter(models.Note.user_id == user_id):
+        if tag_id in (note.tag_ids or []):
+            note.tag_ids = [other for other in note.tag_ids if other != tag_id]
+            flag_modified(note, "updated_at")  # untagging isn't an edit; keep the note's place in the grid
+    db.delete(tag)
+    db.commit()
+
+
 def _apply_sync_op(db: Session, user_id: str, client_id: str, op_type: str, payload: dict) -> dict:
     applied = {"result": "applied"}
     not_found = {"result": "not_found"}
@@ -1204,6 +1230,30 @@ def _apply_sync_op(db: Session, user_id: str, client_id: str, op_type: str, payl
         delete_canvas_node(db, user_id, _require_uuid(payload.get("id")))
         return applied
 
+    if op_type == "create_tag":
+        tag_id = _require_uuid(payload.get("id"))
+        existing = db.query(models.Tag).filter(models.Tag.id == tag_id).first()
+        if existing is not None:
+            return applied if existing.user_id == user_id else {"result": "error", "detail": "id in use"}
+        db.add(models.Tag(id=tag_id, user_id=user_id, name=payload["name"], color=payload.get("color") or "blue"))
+        db.commit()
+        return applied
+
+    if op_type == "update_tag":
+        tag = _owned_tag(db, user_id, _require_uuid(payload.get("id")))
+        if tag is None:
+            return not_found
+        if payload.get("name"):
+            tag.name = payload["name"]
+        if payload.get("color"):
+            tag.color = payload["color"]
+        db.commit()
+        return applied
+
+    if op_type == "delete_tag":
+        delete_tag(db, user_id, _require_uuid(payload.get("id")))
+        return applied
+
     if op_type == "hisab_put":
         return _write_hisab(db, user_id, client_id, payload, delete=False)
 
@@ -1272,6 +1322,7 @@ def get_snapshot(db: Session, user_id: str) -> dict:
         "canvases": canvases,
         "canvas_nodes": canvas_nodes,
         "occurrences": occurrences,
+        "tags": db.query(models.Tag).filter(models.Tag.user_id == user_id).order_by(models.Tag.created_at).all(),
         "uploads": list_uploads(user_id, [note.id for note in notes]),
     }
 

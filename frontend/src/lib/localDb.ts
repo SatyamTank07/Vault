@@ -24,6 +24,16 @@ export interface LocalNote {
   parent_note_id: string | null;
   canvas_only: boolean;
   content_version: number;
+  /** Missing on rows saved before tags existed. */
+  tag_ids?: string[];
+  pinned?: boolean;
+}
+
+export interface LocalTag {
+  id: string;
+  /** Ciphertext, like note titles. */
+  name: string;
+  color: string;
 }
 
 export interface LocalCanvas {
@@ -56,6 +66,8 @@ export interface Snapshot {
   canvases: LocalCanvas[];
   canvas_nodes: LocalCanvasNode[];
   occurrences: LocalOccurrence[];
+  /** Missing from a server that predates tags. */
+  tags?: LocalTag[];
   /** URLs of the user's uploaded images (see LocalImage). */
   uploads?: string[];
 }
@@ -93,13 +105,15 @@ interface VaultDB extends DBSchema {
   canvases: { key: string; value: LocalCanvas };
   canvasNodes: { key: string; value: LocalCanvasNode };
   occurrences: { key: string; value: LocalOccurrence };
+  tags: { key: string; value: LocalTag };
   outbox: { key: number; value: QueuedOp };
   images: { key: string; value: LocalImage };
   hisabRecords: { key: string; value: HisabRow };
   hisabConflicts: { key: string; value: HisabConflict };
 }
 
-const DATA_STORES = ['notes', 'canvases', 'canvasNodes', 'occurrences'] as const;
+const V1_STORES = ['notes', 'canvases', 'canvasNodes', 'occurrences'] as const;
+const DATA_STORES = [...V1_STORES, 'tags'] as const;
 const CACHED_USER_KEY = 'vault_cached_user';
 const HISAB_CURSOR_KEY = 'hisab_cursor';
 
@@ -109,11 +123,11 @@ const openConnections = new Map<string, Promise<IDBPDatabase<VaultDB>>>();
 function openLocalDb(userId: string): Promise<IDBPDatabase<VaultDB>> {
   let connection = openConnections.get(userId);
   if (!connection) {
-    connection = openDB<VaultDB>(dbName(userId), 4, {
+    connection = openDB<VaultDB>(dbName(userId), 5, {
       upgrade(db, oldVersion) {
         if (oldVersion < 1) {
           db.createObjectStore('meta');
-          for (const store of DATA_STORES) {
+          for (const store of V1_STORES) {
             db.createObjectStore(store, { keyPath: 'id' });
           }
         }
@@ -126,6 +140,9 @@ function openLocalDb(userId: string): Promise<IDBPDatabase<VaultDB>> {
         if (oldVersion < 4) {
           db.createObjectStore('hisabRecords', { keyPath: 'id' });
           db.createObjectStore('hisabConflicts', { keyPath: 'op_id' });
+        }
+        if (oldVersion < 5) {
+          db.createObjectStore('tags', { keyPath: 'id' });
         }
       },
       blocked() {
@@ -150,12 +167,14 @@ export async function saveSnapshot(userId: string, snapshot: Snapshot): Promise<
   const canvases = tx.objectStore('canvases');
   const canvasNodes = tx.objectStore('canvasNodes');
   const occurrences = tx.objectStore('occurrences');
+  const tags = tx.objectStore('tags');
   // Queue every request synchronously so the transaction stays open; tx.done reports any failure.
   void Promise.all(DATA_STORES.map((store) => tx.objectStore(store).clear()));
   snapshot.notes.forEach((row) => void notes.put(row));
   snapshot.canvases.forEach((row) => void canvases.put(row));
   snapshot.canvas_nodes.forEach((row) => void canvasNodes.put(row));
   snapshot.occurrences.forEach((row) => void occurrences.put(row));
+  snapshot.tags?.forEach((row) => void tags.put(row));
   void tx.objectStore('meta').put(snapshot.server_time, 'server_time');
   await tx.done;
 }
@@ -165,13 +184,14 @@ export async function loadSnapshot(userId: string): Promise<Snapshot | null> {
   const db = await openLocalDb(userId);
   const serverTime = (await db.get('meta', 'server_time')) as string | undefined;
   if (!serverTime) return null;
-  const [notes, canvases, canvasNodes, occurrences] = await Promise.all([
+  const [notes, canvases, canvasNodes, occurrences, tags] = await Promise.all([
     db.getAll('notes'),
     db.getAll('canvases'),
     db.getAll('canvasNodes'),
     db.getAll('occurrences'),
+    db.getAll('tags'),
   ]);
-  return { server_time: serverTime, notes, canvases, canvas_nodes: canvasNodes, occurrences };
+  return { server_time: serverTime, notes, canvases, canvas_nodes: canvasNodes, occurrences, tags };
 }
 
 /** Changes made on this device that the server hasn't confirmed yet, oldest first. */

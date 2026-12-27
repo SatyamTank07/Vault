@@ -40,7 +40,7 @@ const MindMapNode: React.FC<NodeProps> = ({ id, data, selected }) => {
     <div
       className={`${styles.node} ${selected ? styles.selected : ''} ${nodeData.isRoot ? styles.root : ''} ${
         status === 'done' ? styles.done : ''
-      }`}
+      } ${status === 'skipped' ? styles.skipped : ''}`}
     >
       <NodeToolbar isVisible={selected} position={Position.Top} offset={10}>
         <div className={`${styles.bar} nodrag nopan`}>

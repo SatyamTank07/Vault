@@ -1,6 +1,7 @@
 import uuid
 
 from sqlalchemy import (
+    JSON,
     BigInteger,
     Boolean,
     Column,
@@ -72,6 +73,9 @@ class Note(Base):
     content_version = Column(Integer, nullable=False, default=1, server_default="1")
     # Sync client id of the device behind the latest title/content change (NULL for plain API writes).
     content_writer = Column(String, nullable=True)
+    # Ids of this note's tags. An id whose tag no longer exists is ignored by clients.
+    tag_ids = Column(JSON, nullable=False, default=list, server_default="[]")
+    pinned = Column(Boolean, nullable=False, default=False, server_default="false")
 
     user = relationship("User", back_populates="notes")
     # Oldest placement first, so canvas_name is stable when a note sits on several canvases.
@@ -99,6 +103,17 @@ class TaskOccurrence(Base):
     __table_args__ = (
         UniqueConstraint("note_id", "occurrence_date", name="uq_note_occurrence_date"),
     )
+
+
+class Tag(Base):
+    __tablename__ = "tags"
+
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    user_id = Column(String, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    # Encrypted by the client, like note titles.
+    name = Column(String, nullable=False)
+    color = Column(String, nullable=False, default="blue", server_default="blue")
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
 
 
 class Canvas(Base):
