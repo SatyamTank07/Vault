@@ -120,6 +120,10 @@
 .pvCode { font-family: var(--mono); font-size: 11.5px; }
 .pvRow { padding-bottom: 4px; border-bottom: 1px solid var(--line); }
 .pvNote { color: var(--muted); font-size: 13px; }
+.pvTable { display: grid; margin: -16px -18px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.pvTable > span { min-width: 0; height: 27px; padding: 4px 8px; border: solid var(--line); border-width: 0 1px 1px 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.pvTable > .pvNumber { text-align: right; }
+.pvTable > .pvBold { font-weight: 600; color: var(--fg); }
 .pvIcon { display: grid; place-items: center; height: 100%; color: var(--line-strong); }
 .thumb { display: block; width: 100%; height: 100%; object-fit: contain; }
 /* Drawings are made for a light page; this is how Excalidraw itself shows them on a dark one. */
@@ -346,6 +350,14 @@
 .version header span { font-size: 12.5px; color: var(--muted); }
 .versionBody { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .versionBody > .pvNote { padding: 18px; }
+.tables { flex: 1; min-height: 0; overflow: auto; padding: 14px 18px; }
+.tables h3 { margin: 0 0 6px; font-size: 13px; }
+.tables section + section { margin-top: 18px; }
+.tables table { border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.tables td, .tables th { height: 26px; min-width: 60px; max-width: 220px; padding: 3px 8px; border: 1px solid var(--line); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.tables th { min-width: 34px; background: var(--subtle); color: var(--muted); font-weight: 500; text-align: center; }
+.tables .pvNumber { text-align: right; }
+.tables .pvBold { font-weight: 600; }
 .picture { flex: 1; min-height: 0; padding: 18px; }
 .picture img { width: 100%; height: 100%; object-fit: contain; }
 

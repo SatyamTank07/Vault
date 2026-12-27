@@ -6,6 +6,7 @@ import { trashPage, updatePage, type Page } from '../../lib/pages/store';
 import { formatWhenInline } from '../../lib/pages/text';
 import { TipTapEditor } from '../TipTapEditor/TipTapEditor';
 import ui from '../ui/ui.module.css';
+import { SheetTable } from './editors/SheetTable';
 import p from './pages.module.css';
 import { titleOf, usePagesContext } from './view';
 
@@ -47,6 +48,8 @@ function Version({ page, label, onKeep }: { page: Page; label: string; onKeep: (
           <Suspense fallback={<p className={p.pvNote}>Opening…</p>}>
             <DrawingPicture content={content.content} />
           </Suspense>
+        ) : content.status === 'ready' && page.type === 'sheet' ? (
+          <SheetTable content={content.content} />
         ) : content.status === 'ready' ? (
           <TipTapEditor content={typeof content.content === 'string' ? content.content : ''} noteId={page.id} readOnly page={READ_ONLY} />
         ) : (

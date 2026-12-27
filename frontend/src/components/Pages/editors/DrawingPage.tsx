@@ -10,6 +10,7 @@ import { LiveDrawing, type CanvasFile } from '../../../lib/pages/liveDrawing';
 import { subscribePages } from '../../../lib/pages/store';
 import { useResolvedTheme } from '../../../lib/theme';
 import { PageBar } from '../PageBar';
+import { useNoOverscroll } from '../useNoOverscroll';
 import { titleOf, useNarrow, usePagesContext } from '../view';
 import styles from './DrawingPage.module.css';
 import { SaveProblem } from './SaveProblem';
@@ -55,18 +56,6 @@ function usePasteWithoutDownloads(area: React.RefObject<HTMLElement | null>) {
     window.addEventListener('paste', onPasteEvent, true);
     return () => window.removeEventListener('paste', onPasteEvent, true);
   }, [area]);
-}
-
-/** Dragging on the canvas must not reload the page or go back. */
-function useNoOverscroll() {
-  useEffect(() => {
-    const { style } = document.documentElement;
-    const before = style.overscrollBehavior;
-    style.overscrollBehavior = 'none';
-    return () => {
-      style.overscrollBehavior = before;
-    };
-  }, []);
 }
 
 /** A drawing: the page bar and Excalidraw's canvas, with its own tools. */

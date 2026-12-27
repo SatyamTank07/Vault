@@ -107,7 +107,7 @@ export function Library(props: LibraryProps) {
     ) : live.length === 0 ? (
       <>
         <strong>Your first page starts here</strong>
-        Use New page to write or draw one, or to import a file.
+        Use New page to start one, or to import a file.
       </>
     ) : tag ? (
       <>

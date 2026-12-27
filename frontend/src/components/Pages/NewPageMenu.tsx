@@ -1,4 +1,4 @@
-import { FileText, Shapes, Upload } from 'lucide-react';
+import { FileText, Shapes, Table2, Upload } from 'lucide-react';
 import type { PageType } from '../../lib/pages/types';
 import { Menu, MenuItem, MenuSeparator } from '../ui/Menu';
 import p from './pages.module.css';
@@ -29,11 +29,17 @@ export function NewPageMenu({ anchor, onClose, onNew, onImport }: NewPageMenuPro
           <small>Sketch, map things out, add images</small>
         </span>
       </MenuItem>
+      <MenuItem icon={<Table2 size={18} />} onSelect={pick(() => onNew('sheet'))}>
+        <span className={p.menuText}>
+          <b>Sheet</b>
+          <small>Rows, columns and formulas</small>
+        </span>
+      </MenuItem>
       <MenuSeparator />
       <MenuItem icon={<Upload size={18} />} onSelect={pick(onImport)}>
         <span className={p.menuText}>
           <b>Import a file</b>
-          <small>Markdown or Excalidraw</small>
+          <small>Markdown, Excalidraw, Excel or CSV</small>
         </span>
       </MenuItem>
     </Menu>

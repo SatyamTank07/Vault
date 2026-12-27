@@ -165,7 +165,7 @@ lib/pages/
   body.ts             load, save and size-check one page's body
   merge.ts            field-level meta merge, conflicted copies
   text.ts             searchable text and previews from each body type
-  convert/            markdown.ts, drawing.ts, xlsx.ts, csv.ts
+  convert/            markdown.ts, drawing.ts, sheet.ts, xlsx.ts, csv.ts
 lib/replica.ts        shared outbox and sync(): push → notes snapshot → Hisab → pages → page bodies
 lib/localDb.ts        IndexedDB version 5 → 6
 ```
@@ -247,6 +247,8 @@ FortuneSheet, which passed the phone test. What the test showed carries over:
 - **Pull-to-refresh:** dragging down at the top reloaded the page. The fix is a non-passive `touchmove` listener on the grid, `touch-action: none`, and `overscroll-behavior: none`.
 - **Toolbar:** undo, redo, bold, italic, strike, fill, alignment, rupee and percent formats, borders, links, quick formula. No images.
 - Fonts, colours and selection are restyled to match Vault. The amount format uses Indian grouping.
+- **Safety:** FortuneSheet writes the text of cells, and anything pasted, to the page as unchecked HTML, so a shared `.xlsx` or a copied web page could run code in Vault. `vite.fortune.ts` sends all of that through an allow-list (`lib/pages/safeHtml.ts`) when the app is built. The same file holds the small behaviour changes: Indian grouping, numbers on the right, a filter that covers the whole table, English only. The build fails if an update of FortuneSheet no longer fits them.
+- **Typing:** the grid only takes a cell over on Enter. What is typed until then is saved too, so closing the page loses nothing.
 
 ## 8. Import and export
 
@@ -257,7 +259,9 @@ FortuneSheet, which passed the phone test. What the test showed carries over:
 | `.xlsx` | New sheet with all its tabs | `.xlsx` |
 | `.csv` | New sheet | The open tab |
 
-- Excel files use `@corbe30/fortune-excel`, built on ExcelJS. It is the least proven part: before building on it, test real files with formulas, dates, merged cells and colours. If it falls short, use ExcelJS directly for values, formulas and basic formatting.
+- Excel files use ExcelJS directly. `@corbe30/fortune-excel` was tested first and fell short: exported numbers became text, and frozen rows, links and column widths were lost.
+- **Kept:** values, formulas, dates, number formats, fonts, colours, borders, alignment, merged cells, column and row sizes, hidden and frozen rows and columns, links. **Left out:** charts, pictures, comments, drop-down lists, conditional colours, and protection. The old `.xls` format isn't read; the message says to save it as `.xlsx` first.
+- A `.csv` never turns text into a formula, and codes such as `007` stay text.
 - Everything runs in the browser. A file that can't be read creates no page and says why.
 
 ## 9. Screens
@@ -281,11 +285,11 @@ Not drawn in the mockup, in the same style: rename and delete folder, empty Home
 
 ## 11. Dependencies
 
-`@excalidraw/excalidraw` 0.18.1, `@fortune-sheet/react` 1.0.4, `@tiptap/extension-table` and `@tiptap/markdown` 3.22.5 (matching the installed TipTap), `@corbe30/fortune-excel` 2.3.5, `jszip`. All are MIT licensed except JSZip, which is offered under MIT or GPL.
+`@excalidraw/excalidraw` 0.18.1, `@fortune-sheet/react` 1.0.4, `@tiptap/extension-table` and `@tiptap/markdown` 3.22.5 (matching the installed TipTap), `exceljs` 4.4.0, `jszip`. All are MIT licensed except JSZip, which is offered under MIT or GPL.
 
 - The lockfile must be regenerated inside `node:24-alpine`, never on the host.
 - `fake-indexeddb` (development only) lets the sync tests run two devices in one process.
-- `npm audit` on the phone test reported 3 moderate issues through FortuneSheet's `uuid`, with no fix available. The advisory (GHSA-w5hq-g745-h8pq) covers uuid's v3, v5 and v6 functions; FortuneSheet imports only v4, so it doesn't affect us. Run the audit again once the other packages are added.
+- `npm audit` on the phone test reported 3 moderate issues through FortuneSheet's `uuid`, with no fix available. The advisory (GHSA-w5hq-g745-h8pq) covers uuid's v3, v5 and v6 functions; FortuneSheet imports only v4, so it doesn't affect us. With ExcelJS added, the audit also lists `unzipper` (Zip Slip) and a second `uuid`. ExcelJS uses `unzipper` only for its Node.js streaming reader, which isn't in Vault's build.
 
 ## 12. When something goes wrong
 

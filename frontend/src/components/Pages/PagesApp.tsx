@@ -73,7 +73,14 @@ async function importFile(file: File, details: Partial<PageMeta>): Promise<strin
     const { importMarkdown } = await import('../../lib/pages/convert/files');
     return importMarkdown(file, details);
   }
-  throw new Error(`“${file.name}” can’t be imported. Notes takes Markdown (.md) and Excalidraw (.excalidraw) files.`);
+  if (/\.(xlsx|xlsm|csv|tsv)$/i.test(file.name)) {
+    const { importSheet } = await import('../../lib/pages/convert/sheet');
+    return importSheet(file, details);
+  }
+  if (/\.xls$/i.test(file.name)) {
+    throw new Error(`“${file.name}” is in Excel’s old format. Save it as .xlsx in Excel first, then import that.`);
+  }
+  throw new Error(`“${file.name}” can’t be imported. Notes takes Markdown, Excalidraw, Excel (.xlsx) and CSV files.`);
 }
 
 /** Notes, the app for longer pages inside Vault. App.tsx owns the header (search, New page). */
@@ -174,6 +181,9 @@ export default function PagesApp({ userId, actionsRef, onPageOpen, onManageTags 
       let file: ExportedFile;
       if (format === 'md') {
         file = await exportDoc(page.id, page.title, typeof content === 'string' ? content : '');
+      } else if (format === 'xlsx' || format === 'csv') {
+        const { exportSheetFile } = await import('../../lib/pages/convert/sheet');
+        file = await exportSheetFile(page.title, content, format);
       } else {
         const { exportDrawingFile } = await import('../../lib/pages/convert/drawing');
         file = await exportDrawingFile(page.title, content, format);

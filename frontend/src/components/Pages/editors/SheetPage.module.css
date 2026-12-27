@@ -1,0 +1,82 @@
+/* FortuneSheet brings its own styles, for a light page only; this fits them to Vault. */
+.sheet { flex: 1; min-height: 0; position: relative; isolation: isolate; background: var(--surface); padding-bottom: env(safe-area-inset-bottom); }
+/* Undo Vault's reset where the library says nothing itself. */
+:where(.sheet) :where(*) { box-sizing: content-box; }
+.sheet :global(.fortune-container) { background: var(--surface); color: var(--fg); font-family: var(--font); }
+.sheet :global(.fortune-sheet-overlay) { touch-action: none; }
+.sheet svg { color: var(--fg-2); fill: currentColor; }
+
+/* Tools */
+.sheet :global(.fortune-toolbar) { min-height: 42px; padding: 2px 14px; align-items: center; background: var(--surface-2); border-bottom: 1px solid var(--line); }
+.sheet :global(.fortune-toolbar-button), .sheet :global(.fortune-toolbar-combo) { border-radius: var(--r-sm); color: var(--fg-2); }
+.sheet :global(.fortune-toolbar-button:hover), .sheet :global(.fortune-toolbar-combo:hover) { background: var(--accent-soft); }
+.sheet :global(.fortune-toolbar-divider) { background: var(--line); }
+.sheet :global(.fortune-toolbar-combo-popup), .sheet :global(.fortune-toolbar-select), .sheet :global(.fortune-toolbar-more-container),
+.sheet :global(.fortune-context-menu), .sheet :global(.fortune-filter-menu), .sheet :global(.fortune-border-select-menu),
+.sheet :global(.fortune-sheet-list), .sheet :global(.fortune-dialog), .sheet :global(.fortune-link-modify-modal), .sheet :global(.fortune-zoom-ratio-menu),
+.sheet :global(.luckysheet-formula-search-c), .sheet :global(.luckysheet-formula-help-c), .sheet :global(.toolbar-item-sub-menu),
+.sheet :global(.filter-bycolor-container), .sheet :global(.fortune-toolbar-color-picker), .sheet :global(.fortune-border-style-picker-menu) {
+  background: var(--surface); color: var(--fg); border-color: var(--line); border-radius: var(--r-md); box-shadow: var(--shadow-md);
+}
+.sheet :global(.fortune-toolbar-select-option:hover), .sheet :global(.fortune-context-menu .luckysheet-cols-menuitem:hover),
+.sheet :global(.fortune-sheet-list-item:hover), .sheet :global(.luckysheet-formula-search-item-active), .sheet :global(.fortune-border-select-option:hover) {
+  background: var(--accent-soft); color: var(--accent);
+}
+.sheet :global(.luckysheet-cols-menuitem .luckysheet-cols-menuitem-content), .sheet :global(.luckysheet-cols-rows-shift-word),
+.sheet :global(.fortune-link-modify-modal .fortune-link-modify-title), .sheet :global(.fortune-link-modify-modal .modal-title) { color: var(--fg); }
+.sheet :global(.fortune-byvalue-btn) { color: var(--accent); }
+.sheet :global(.fortune-toolbar-subtext) { color: var(--muted); }
+.sheet :global(.fortune-toolbar-menu-divider), .sheet :global(.fortune-context-menu-divider) { background: var(--line); }
+.sheet :global(#fortune-custom-color), .sheet :global(#fortune-custom-color .custom-color), .sheet :global(#fortune-custom-color .color-reset) { background: var(--surface) !important; color: var(--fg); }
+.sheet :global(.fortune-add-row-button) { background: var(--surface); color: var(--fg-2); border-color: var(--line-strong); border-radius: var(--r-sm); }
+.sheet :global(.fortune-tooltip) { display: none; }
+.sheet input, .sheet select, .sheet textarea { background: var(--surface); color: var(--fg); border-color: var(--line-strong); }
+.sheet :global(.button-primary) { background: var(--accent); color: var(--on-accent); border-color: var(--accent); border-radius: 999px; }
+.sheet :global(.button-basic:not(.button-primary)) { background: var(--surface); color: var(--fg-2); border-radius: 999px; }
+
+/* The bar with the open cell and its formula */
+.sheet :global(.fortune-fx-editor) { height: 34px; background: var(--surface); border-bottom: 1px solid var(--line); }
+.sheet :global(.fortune-name-box) { color: var(--fg); font-weight: 600; background: transparent; }
+.sheet :global(.fortune-name-box-container), .sheet :global(.fortune-fx-icon) { border-color: var(--line); }
+.sheet :global(.fortune-fx-input) { color: var(--fg); background: var(--surface); }
+
+/* What's selected */
+.sheet :global(.luckysheet-cell-selected) { background: color-mix(in srgb, var(--accent) 9%, transparent); }
+.sheet :global(.luckysheet-cell-selected), .sheet :global(.fortune-selection-highlight) { border-color: var(--accent); }
+.sheet :global(.luckysheet-cs-fillhandle) { background: var(--accent); border-color: var(--surface); }
+.sheet :global(.luckysheet-cs-draghandle) { background: transparent; }
+.sheet :global(.fortune-row-header-selected), .sheet :global(.fortune-col-header-selected) { background: color-mix(in srgb, var(--accent) 14%, transparent); border-color: var(--accent); }
+.sheet :global(.luckysheet-input-box-inner) { border-color: var(--accent); }
+/* Black on white like the grid, which dark mode turns around below. */
+.sheet :global(.luckysheet-cell-input) { color: #000; }
+.sheet :global(.fortune-left-top) { background: var(--surface-2); border-color: var(--line); }
+.sheet :global(.fortune-cols-freeze-handle), .sheet :global(.fortune-rows-freeze-handle) { background: var(--line-strong); }
+
+/* Bottom bar: no row of tabs. The four-box button opens the list; only the open sheet's name stays. */
+.sheet :global(#luckysheet-sheet-content .luckysheet-sheets-item:not(.luckysheet-sheets-item-active)),
+.sheet :global(#luckysheet-sheet-content .fortune-sheettab-scroll), .sheet :global(#luckysheet-sheet-content .boundary) { display: none !important; }
+.sheet :global(#luckysheet-sheet-area) { height: 44px !important; display: flex; align-items: center; background: var(--surface-2); border-top: 1px solid var(--line); }
+.sheet :global(#luckysheet-sheet-content) { display: flex !important; align-items: center; flex: 1; min-width: 0; }
+.sheet :global(.fortune-sheettab-button) { width: 40px; height: 36px; border-radius: var(--r-md); }
+.sheet :global(.fortune-sheettab-button:hover) { background: var(--accent-soft); }
+.sheet :global(.sheet-list-container .fortune-sheettab-button) { background: var(--accent-soft); }
+.sheet :global(.sheet-list-container svg) { color: var(--accent); }
+.sheet :global(div.luckysheet-sheets-item-active) { background: none !important; border: 0 !important; font-weight: 600; font-size: 13.5px; color: var(--fg); }
+.sheet :global(.fortune-sheet-list) { bottom: 72px !important; margin-left: 46px !important; min-width: 190px !important; padding: 6px !important; }
+.sheet :global(.fortune-sheet-list-item) { height: 40px; line-height: 40px; margin-right: 0; padding: 0 10px; border-radius: var(--r-sm); font-size: 14px; box-sizing: border-box; }
+.sheet :global(.fortune-stat-area), .sheet :global(.fortune-zoom-container), .sheet :global(.fortune-zoom-ratio), .sheet :global(.luckysheet-sheet-selection-calInfo) { color: var(--muted); background: transparent; }
+
+/* Sheets are made for a light page. In dark they are shown the way drawings are. */
+@media (prefers-color-scheme: dark) {
+  :global(:root:not([data-theme='light'])) .sheet :global(.fortune-sheet-canvas), :global(:root:not([data-theme='light'])) .sheet :global(.luckysheet-input-box) { filter: invert(92%) hue-rotate(180deg); }
+}
+:global(:root[data-theme='dark']) .sheet :global(.fortune-sheet-canvas), :global(:root[data-theme='dark']) .sheet :global(.luckysheet-input-box) { filter: invert(92%) hue-rotate(180deg); }
+
+@media (max-width: 760px) {
+  .sheet :global(.fortune-toolbar) { padding: 2px 8px; }
+  .sheet :global(.fortune-toolbar-button) { min-width: 34px; height: 36px; }
+  .sheet :global(.fortune-sheettab-button) { width: 42px; height: 40px; }
+  .sheet :global(.fortune-sheet-list-item) { height: 44px; line-height: 44px; font-size: 15px; }
+  .sheet :global(.fortune-stat-area) { display: none; }
+  .sheet :global(.fortune-sheet-list) { bottom: 50px !important; }
+}
