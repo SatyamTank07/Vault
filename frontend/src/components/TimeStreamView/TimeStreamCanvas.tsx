@@ -47,7 +47,13 @@ const DAY_MS = 86400000;
 const LANE_H = 46;
 const LANES_TOP = 16;
 const statusMod = (status: string) =>
-  ({ todo: '', in_progress: styles.stProgress, done: styles.stDone })[normalizeStatus(status)];
+  ({
+    todo: '',
+    in_progress: styles.stProgress,
+    done: styles.stDone,
+    not_done: styles.stMissed,
+    skipped: styles.stSkipped,
+  })[normalizeStatus(status)];
 
 export const TimeStreamCanvas: React.FC<TimeStreamCanvasProps> = ({
   events,

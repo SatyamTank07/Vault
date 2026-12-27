@@ -298,25 +298,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
     }
   };
 
-  const handleSkip = async (task: TimelineTask) => {
-    setTasksByDate((prev) => {
-      const updated = { ...prev };
-      for (const dateKey of Object.keys(updated)) {
-        updated[dateKey] = updated[dateKey].filter((t) => !sameEntry(t, task));
-        if (updated[dateKey].length === 0) {
-          delete updated[dateKey];
-        }
-      }
-      return updated;
-    });
-
-    await enqueue('set_occurrence', {
-      note_id: task.id,
-      occurrence_date: task.start_date ?? task.scheduled_date,
-      status: 'todo',
-      skipped: true,
-    });
-  };
+  const handleSkip = (task: TimelineTask) => handleStatusChange(task, 'skipped');
 
   const filteredTasksByDate = Object.fromEntries(
     Object.entries(tasksByDate).map(([date, tasks]) => [

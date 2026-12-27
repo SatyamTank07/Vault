@@ -46,6 +46,7 @@
 }
 .title:hover { color: var(--accent); }
 .done .title { color: var(--muted); text-decoration: line-through; }
+.skipped { opacity: 0.6; }
 
 .meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 

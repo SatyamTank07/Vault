@@ -12,8 +12,8 @@ export default defineConfig({
       registerType: 'prompt',
       includeAssets: ['favicon.svg', 'apple-touch-icon-180x180.png'],
       manifest: {
-        name: 'Vault',
-        short_name: 'Vault',
+        name: 'Task',
+        short_name: 'Task',
         description: 'End-to-end encrypted notes, canvas and schedule.',
         start_url: '/',
         scope: '/',

@@ -41,6 +41,9 @@ import ui from './components/ui/ui.module.css';
 import { apiFetch, referencedUploads, type CurrentUser } from './lib/api';
 import { useOnline } from './lib/connectivity';
 import { encryptNote, decryptNote } from './lib/crypto';
+import { TagManager } from './components/Tags/TagManager';
+import tagStyles from './components/Tags/Tags.module.css';
+import { useTags } from './lib/tags';
 import { enqueue, getView, hasPendingChanges, openReplica, useReplica, useSyncStatus } from './lib/replica';
 import { SyncNotice } from './components/SyncNotice/SyncNotice';
 import { isTask, plainText } from './lib/noteText';
@@ -138,6 +141,10 @@ function App({ currentUser, onLogout, onSignInAgain, cryptoKey }: AppProps) {
   // Decrypted title/content per ciphertext, so a change to one note doesn't decrypt them all again.
   const decryptedText = useRef(new Map<string, DecryptedText>());
   const notesRequest = useRef(0);
+  const tags = useTags();
+  const [tagFilter, setTagFilter] = useState<string | null>(null);
+  const [isTagManagerOpen, setIsTagManagerOpen] = useState(false);
+  const closeTagManager = useCallback(() => setIsTagManagerOpen(false), []);
   const closeUserMenu = useCallback(() => setUserMenuAnchor(null), []);
   const closeAppMenu = useCallback(() => setAppMenuAnchor(null), []);
   const dueCount = useDueCount(currentUser.id, app === 'hisab');
@@ -319,6 +326,14 @@ function App({ currentUser, onLogout, onSignInAgain, cryptoKey }: AppProps) {
     }
   };
 
+  const handleTogglePin = async (note: Note) => {
+    try {
+      await enqueue('update_note', { id: note.id, pinned: !note.pinned });
+    } catch (error) {
+      console.error('Failed to pin note:', error);
+    }
+  };
+
   const handleDeleteNote = (id: string) => {
     setConfirmModalConfig({
       isOpen: true,
@@ -420,10 +435,13 @@ function App({ currentUser, onLogout, onSignInAgain, cryptoKey }: AppProps) {
     let list = gridBase;
     if (gridFilter === 'tasks') list = list.filter(isTask);
     if (gridFilter === 'notes') list = list.filter((note) => !isTask(note));
+    // A deleted tag must not leave the grid filtered by something no longer on screen.
+    if (tagFilter && tags.some((tag) => tag.id === tagFilter)) list = list.filter((note) => note.tag_ids?.includes(tagFilter));
     const q = query.trim().toLowerCase();
     if (q) list = list.filter((note) => `${note.title} ${plainText(note.content || '')}`.toLowerCase().includes(q));
-    return list;
-  }, [gridBase, gridFilter, query]);
+    // Pinned first; the sort is stable, so each group stays newest first.
+    return [...list].sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)));
+  }, [gridBase, gridFilter, query, tagFilter, tags]);
 
   // Null-key guard (defense in depth — Root.tsx should prevent this)
   if (!cryptoKey) {
@@ -460,6 +478,22 @@ function App({ currentUser, onLogout, onSignInAgain, cryptoKey }: AppProps) {
           />
         }
       />
+      <div className={tagStyles.filterBar}>
+        {tags.map((tag) => (
+          <button
+            key={tag.id}
+            type="button"
+            className={`${tagStyles.tag} ${tagStyles[tag.color] ?? tagStyles.slate} ${tagFilter === tag.id ? tagStyles.on : ''}`}
+            onClick={() => setTagFilter(tagFilter === tag.id ? null : tag.id)}
+            aria-pressed={tagFilter === tag.id}
+          >
+            <span>{tag.name}</span>
+          </button>
+        ))}
+        <button type="button" className={`${ui.btn} ${ui.ghost} ${ui.sm}`} onClick={() => setIsTagManagerOpen(true)}>
+          Manage tags
+        </button>
+      </div>
       <div className={styles.scroll}>
         {gridNotes.length === 0 ? (
           <div className={ui.empty}>
@@ -488,6 +522,7 @@ function App({ currentUser, onLogout, onSignInAgain, cryptoKey }: AppProps) {
                 note={note}
                 onOpen={openNote}
                 onDelete={handleDeleteNote}
+                onTogglePin={handleTogglePin}
                 onUpdateSchedule={handleUpdateSchedule}
                 onEditSchedule={openScheduleEditor}
                 cryptoKey={cryptoKey}
@@ -516,7 +551,7 @@ function App({ currentUser, onLogout, onSignInAgain, cryptoKey }: AppProps) {
             aria-expanded={appMenuAnchor !== null}
           >
             <span className={styles.brandMark}>{app === 'hisab' ? <IndianRupee size={18} /> : <Lock size={18} />}</span>
-            <span className={styles.brandName}>Vault</span>
+            <span className={styles.brandName}>Task</span>
             {app === 'hisab' && <span className={styles.brandApp}>Hisab</span>}
             <ChevronDown size={14} className={styles.caret} />
           </button>
@@ -802,6 +837,8 @@ function App({ currentUser, onLogout, onSignInAgain, cryptoKey }: AppProps) {
       />
 
       <FeedbackModal isOpen={isFeedbackModalOpen} onClose={() => setIsFeedbackModalOpen(false)} />
+
+      {isTagManagerOpen && <TagManager onClose={closeTagManager} />}
 
       <SyncNotice />
     </div>

@@ -22,6 +22,9 @@ export type OpType =
   | 'create_canvas_node'
   | 'move_canvas_node'
   | 'delete_canvas_node'
+  | 'create_tag'
+  | 'update_tag'
+  | 'delete_tag'
   // Images: sent to the upload routes rather than /api/sync/push; nothing to apply locally.
   | 'upload'
   | 'delete_upload'
@@ -54,10 +57,12 @@ const NOTE_UPDATE_FIELDS = [
   'recurrence_interval',
   'recurrence_end_date',
   'canvas_only',
+  'tag_ids',
+  'pinned',
 ] as const;
 
 export function emptySnapshot(): Snapshot {
-  return { server_time: '', notes: [], canvases: [], canvas_nodes: [], occurrences: [] };
+  return { server_time: '', notes: [], canvases: [], canvas_nodes: [], occurrences: [], tags: [] };
 }
 
 export function cloneSnapshot(snapshot: Snapshot): Snapshot {
@@ -67,6 +72,7 @@ export function cloneSnapshot(snapshot: Snapshot): Snapshot {
     canvases: snapshot.canvases.map((canvas) => ({ ...canvas })),
     canvas_nodes: snapshot.canvas_nodes.map((node) => ({ ...node })),
     occurrences: snapshot.occurrences.map((occ) => ({ ...occ })),
+    tags: (snapshot.tags ?? []).map((tag) => ({ ...tag })),
   };
 }
 
@@ -170,6 +176,8 @@ export function applyOp(view: Snapshot, op: QueuedOp): void {
         parent_note_id: null,
         canvas_only: !!p.canvas_only,
         content_version: 1,
+        tag_ids: p.tag_ids ?? [],
+        pinned: !!p.pinned,
       };
       normalizeSchedule(note);
       view.notes.push(note);
@@ -188,12 +196,13 @@ export function applyOp(view: Snapshot, op: QueuedOp): void {
       const target = note as unknown as Record<string, unknown>;
       for (const field of NOTE_UPDATE_FIELDS) {
         if (!(field in p)) continue;
-        if (field === 'canvas_only' && p.canvas_only == null) continue;
+        if ((field === 'canvas_only' || field === 'tag_ids' || field === 'pinned') && p[field] == null) continue;
         target[field] = p[field];
       }
       enforceVisibility(view, note);
       normalizeSchedule(note);
-      note.updated_at = now;
+      // Pinning isn't an edit, so it leaves the note's place among the others alone.
+      if (Object.keys(p).some((key) => !['id', 'pinned', 'base_content_version'].includes(key))) note.updated_at = now;
       return;
     }
 
@@ -262,6 +271,27 @@ export function applyOp(view: Snapshot, op: QueuedOp): void {
       if (p.skipped != null) occ.skipped = p.skipped;
       return;
     }
+
+    case 'create_tag':
+      view.tags ??= [];
+      if (view.tags.some((tag) => tag.id === p.id)) return;
+      view.tags.push({ id: p.id, name: p.name, color: p.color || 'blue' });
+      return;
+
+    case 'update_tag': {
+      const tag = view.tags?.find((t) => t.id === p.id);
+      if (!tag) return;
+      if (p.name) tag.name = p.name;
+      if (p.color) tag.color = p.color;
+      return;
+    }
+
+    case 'delete_tag':
+      view.tags = view.tags?.filter((t) => t.id !== p.id);
+      for (const note of view.notes) {
+        if (note.tag_ids?.includes(p.id)) note.tag_ids = note.tag_ids.filter((id) => id !== p.id);
+      }
+      return;
 
     case 'create_canvas':
       if (view.canvases.some((c) => c.id === p.id)) return;

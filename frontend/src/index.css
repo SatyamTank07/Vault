@@ -18,6 +18,8 @@
   --todo-fg: #475569; --todo-bg: #f1f5f9; --todo-line: #e2e8f0; --todo-dot: #94a3b8;
   --prog-fg: #b45309; --prog-bg: #fffbeb; --prog-line: #fde68a; --prog-dot: #f59e0b;
   --done-fg: #047857; --done-bg: #ecfdf5; --done-line: #a7f3d0; --done-dot: #10b981;
+  --miss-fg: #b91c1c; --miss-bg: #fef2f2; --miss-line: #fecaca; --miss-dot: #ef4444;
+  --skip-fg: #6d28d9; --skip-bg: #f5f3ff; --skip-line: #ddd6fe; --skip-dot: #8b5cf6;
   --danger: #dc2626; --danger-hover: #b91c1c; --danger-bg: #fef2f2; --on-danger: #ffffff;
   --grid-dot: #cbd5e1;
   --scrim: rgba(15, 23, 42, 0.42);
@@ -55,6 +57,8 @@
     --todo-fg: #cbd5e1; --todo-bg: #1e293b; --todo-line: #334155; --todo-dot: #94a3b8;
     --prog-fg: #fbbf24; --prog-bg: rgba(251, 191, 36, 0.12); --prog-line: rgba(251, 191, 36, 0.32); --prog-dot: #f59e0b;
     --done-fg: #34d399; --done-bg: rgba(52, 211, 153, 0.12); --done-line: rgba(52, 211, 153, 0.32); --done-dot: #10b981;
+    --miss-fg: #f87171; --miss-bg: rgba(248, 113, 113, 0.12); --miss-line: rgba(248, 113, 113, 0.32); --miss-dot: #ef4444;
+    --skip-fg: #a78bfa; --skip-bg: rgba(167, 139, 250, 0.12); --skip-line: rgba(167, 139, 250, 0.32); --skip-dot: #8b5cf6;
     --danger: #f87171; --danger-hover: #fca5a5; --danger-bg: rgba(248, 113, 113, 0.12); --on-danger: #0b1120;
     --grid-dot: #273449; --scrim: rgba(2, 6, 23, 0.65); --hdr-bg: rgba(17, 24, 39, 0.88);
     --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4); --shadow-md: 0 8px 20px -6px rgba(0, 0, 0, 0.55); --shadow-lg: 0 24px 48px -12px rgba(0, 0, 0, 0.7);
@@ -68,6 +72,8 @@
   --todo-fg: #cbd5e1; --todo-bg: #1e293b; --todo-line: #334155; --todo-dot: #94a3b8;
   --prog-fg: #fbbf24; --prog-bg: rgba(251, 191, 36, 0.12); --prog-line: rgba(251, 191, 36, 0.32); --prog-dot: #f59e0b;
   --done-fg: #34d399; --done-bg: rgba(52, 211, 153, 0.12); --done-line: rgba(52, 211, 153, 0.32); --done-dot: #10b981;
+  --miss-fg: #f87171; --miss-bg: rgba(248, 113, 113, 0.12); --miss-line: rgba(248, 113, 113, 0.32); --miss-dot: #ef4444;
+  --skip-fg: #a78bfa; --skip-bg: rgba(167, 139, 250, 0.12); --skip-line: rgba(167, 139, 250, 0.32); --skip-dot: #8b5cf6;
   --danger: #f87171; --danger-hover: #fca5a5; --danger-bg: rgba(248, 113, 113, 0.12); --on-danger: #0b1120;
   --grid-dot: #273449; --scrim: rgba(2, 6, 23, 0.65); --hdr-bg: rgba(17, 24, 39, 0.88);
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4); --shadow-md: 0 8px 20px -6px rgba(0, 0, 0, 0.55); --shadow-lg: 0 24px 48px -12px rgba(0, 0, 0, 0.7);

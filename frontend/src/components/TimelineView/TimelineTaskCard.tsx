@@ -61,7 +61,7 @@ export const TaskRow: React.FC<TaskRowProps> = ({ task, parentTitle, hideTime, o
 
   return (
     <div
-      className={`${styles.task} ${task.status === 'done' ? styles.taskDone : ''}`}
+      className={`${styles.task} ${task.status === 'done' ? styles.taskDone : ''} ${task.status === 'skipped' ? styles.taskSkipped : ''}`}
       onClick={() => onOpenNote(task.note as unknown as Note)}
     >
       <StatusDot
@@ -78,7 +78,7 @@ export const TaskRow: React.FC<TaskRowProps> = ({ task, parentTitle, hideTime, o
           <div className={styles.taskMeta}>{meta}</div>
         )}
       </div>
-      {task.is_recurring && onSkip && (
+      {task.is_recurring && task.status !== 'skipped' && onSkip && (
         <button
           type="button"
           className={`${ui.iconBtn} ${ui.iconSm} ${styles.skip}`}
@@ -108,7 +108,12 @@ export const SpanRibbon: React.FC<SpanRibbonProps> = ({ task, style, onOpenNote,
   const title = task.note.title || 'Untitled';
   const range = formatDateRange(task.start_date || task.scheduled_date, task.end_date);
   const statusClass =
-    task.status === 'done' ? styles.ribbonDone : task.status === 'in_progress' ? styles.ribbonProgress : '';
+    {
+      done: styles.ribbonDone,
+      in_progress: styles.ribbonProgress,
+      not_done: styles.ribbonMissed,
+      skipped: styles.taskSkipped,
+    }[task.status] ?? '';
   return (
     <div
       className={`${styles.ribbon} ${statusClass}`}

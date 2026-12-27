@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { coalesce, type QueuedOp } from './ops';
+import { applyOp, coalesce, emptySnapshot, type QueuedOp } from './ops';
 
 const op = (type: QueuedOp['type'], payload: QueuedOp['payload']): QueuedOp => ({
   op_id: crypto.randomUUID(),
@@ -34,5 +34,27 @@ describe('coalesce for Hisab ops', () => {
     const put = op('hisab_put', { id: 'r1', kind: 'entry', data: 'v1:a', base_version: null });
     expect(coalesce(put, op('hisab_put', { id: 'r2', kind: 'entry', data: 'v1:b', base_version: null }))).toBeNull();
     expect(coalesce(put, op('hisab_delete', { id: 'r1', base_version: null }))).toBeNull();
+  });
+});
+
+describe('applyOp for tags', () => {
+  it('creates a tag and takes it off notes when deleted', () => {
+    const view = emptySnapshot();
+    applyOp(view, op('create_tag', { id: 't1', name: 'v1:a', color: 'green' }));
+    applyOp(view, op('create_note', { id: 'n1', title: 'v1:t', tag_ids: ['t1'] }));
+    applyOp(view, op('update_note', { id: 'n1', status: 'skipped' }));
+    expect(view.notes[0]).toMatchObject({ tag_ids: ['t1'], status: 'skipped' });
+    applyOp(view, op('delete_tag', { id: 't1' }));
+    expect(view.tags).toEqual([]);
+    expect(view.notes[0].tag_ids).toEqual([]);
+  });
+});
+
+describe('applyOp for pinning', () => {
+  it('pins a note without counting as an edit', () => {
+    const view = emptySnapshot();
+    applyOp(view, op('create_note', { id: 'n1', title: 'v1:t' }));
+    applyOp(view, { ...op('update_note', { id: 'n1', pinned: true }), created_at: '2026-12-05T00:00:00.000Z' });
+    expect(view.notes[0]).toMatchObject({ pinned: true, updated_at: '2026-12-04T00:00:00.000Z' });
   });
 });

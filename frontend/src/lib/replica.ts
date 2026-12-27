@@ -636,6 +636,7 @@ async function resolveConflict(op: QueuedOp, serverNote: LocalNote | null | unde
     title: copy.title,
     content: copy.content,
     canvas_only: false,
+    tag_ids: serverNote.tag_ids ?? [],
     referenced_uploads: referencedUploads(copyContent, copyId),
   });
 
