@@ -1,10 +1,12 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { createElement, useEffect, useState, type ComponentType, type ReactNode } from 'react';
 import { ArrowLeft, RotateCcw } from 'lucide-react';
 import { PageSession } from '../../lib/pages/session';
 import { getPages, restorePage, subscribePages, type Page } from '../../lib/pages/store';
+import type { PageType } from '../../lib/pages/types';
 import ui from '../ui/ui.module.css';
 import { ConflictBanner } from './ConflictBanner';
 import { DocPage } from './editors/DocPage';
+import type { EditorPageProps } from './editors/types';
 import p from './pages.module.css';
 import { otherVersion, titleOf, usePagesContext } from './view';
 
@@ -20,6 +22,41 @@ interface PageViewProps {
 type Opened =
   | { status: 'loading' | 'missing' | 'failed' }
   | { status: 'ready'; session: PageSession; content: unknown };
+
+type EditorComponent = ComponentType<EditorPageProps>;
+
+/** Editors that are large, so they are only loaded for a page that needs them. */
+const EDITORS: Partial<Record<PageType, () => Promise<{ default: EditorComponent }>>> = {
+  drawing: () => import('./editors/DrawingPage'),
+};
+
+type LoadedEditor = { status: 'loading' | 'failed' | 'none' } | { status: 'ready'; component: EditorComponent };
+
+const DOC: LoadedEditor = { status: 'ready', component: DocPage };
+
+/** The editor for a type of page: 'none' when this version of Vault doesn't have one. */
+function useEditor(type: PageType, attempt: number): LoadedEditor {
+  const load = EDITORS[type];
+  const [loaded, setLoaded] = useState<LoadedEditor>({ status: 'loading' });
+
+  useEffect(() => {
+    if (!load) return;
+    let current = true;
+    load().then(
+      (module) => current && setLoaded({ status: 'ready', component: module.default }),
+      (error) => {
+        console.error('An editor could not be loaded:', error);
+        if (current) setLoaded({ status: 'failed' });
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [load, attempt]);
+
+  if (type === 'doc') return DOC;
+  return load ? loaded : { status: 'none' };
+}
 
 /** Opens a page's content and keeps it saved until the page is left. */
 function useSession(id: string, attempt: number): Opened {
@@ -99,6 +136,7 @@ export function PageView({ page, focusTitle, sidebarOpen, onToggleSidebar, onBac
   const { state, live, deleteForever } = usePagesContext();
   const [attempt, setAttempt] = useState(0);
   const opened = useSession(page.id, attempt);
+  const editor = useEditor(page.type, attempt);
   useKeyboardSpace();
 
   const copy = otherVersion(page, state.pages)
@@ -130,21 +168,14 @@ export function PageView({ page, focusTitle, sidebarOpen, onToggleSidebar, onBac
     );
   }
 
-  if (opened.status === 'ready' && page.type === 'doc') {
+  if (opened.status === 'ready' && editor.status === 'ready') {
+    const { session, content } = opened;
+    const readOnly = page.trashed_at !== null;
     return (
       <div className={p.pageView}>
-        <DocPage
-          page={page}
-          session={opened.session}
-          content={typeof opened.content === 'string' ? opened.content : ''}
-          readOnly={page.trashed_at !== null}
-          focusTitle={focusTitle}
-          sidebarOpen={sidebarOpen}
-          onToggleSidebar={onToggleSidebar}
-          onBack={onBack}
-          onFolder={onFolder}
-          notice={notice}
-        />
+        {createElement(editor.component, {
+          page, session, content, readOnly, focusTitle, sidebarOpen, onToggleSidebar, onBack, onFolder, notice,
+        })}
       </div>
     );
   }
@@ -158,7 +189,7 @@ export function PageView({ page, focusTitle, sidebarOpen, onToggleSidebar, onBac
         <span className={p.barTitle}>{titleOf(page)}</span>
       </div>
       <div className={ui.empty}>
-        {opened.status === 'loading' ? (
+        {opened.status === 'loading' || (opened.status === 'ready' && editor.status === 'loading') ? (
           'Opening…'
         ) : opened.status === 'missing' ? (
           <>
@@ -169,6 +200,16 @@ export function PageView({ page, focusTitle, sidebarOpen, onToggleSidebar, onBac
           <>
             <strong>This page couldn’t be opened</strong>
             Nothing was changed.
+            <div className={p.emptyAction}>
+              <button type="button" className={`${ui.btn} ${ui.primary}`} onClick={() => setAttempt(attempt + 1)}>
+                Try again
+              </button>
+            </div>
+          </>
+        ) : editor.status === 'failed' ? (
+          <>
+            <strong>The editor couldn’t be loaded</strong>
+            Your page is safe. Check your connection and try again.
             <div className={p.emptyAction}>
               <button type="button" className={`${ui.btn} ${ui.primary}`} onClick={() => setAttempt(attempt + 1)}>
                 Try again

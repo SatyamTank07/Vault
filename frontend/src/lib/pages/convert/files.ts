@@ -1,6 +1,6 @@
 import { referencedUploads } from '../../api';
 import { fetchAndDecryptImage } from '../../imageDecryption';
-import { createDoc, PageTooLargeError } from '../body';
+import { createFilledPage, PageTooLargeError } from '../body';
 import type { PageMeta } from '../types';
 import { htmlToMarkdown, markdownToHtml } from './markdown';
 import { fileName, replaceImage, splitTitle } from './names';
@@ -83,7 +83,7 @@ export async function importMarkdown(file: File, details: Partial<PageMeta>): Pr
     throw new Error(`“${file.name}” couldn't be read as Markdown, so nothing was imported.`, { cause: error });
   }
   try {
-    return await createDoc({ ...details, title }, html);
+    return await createFilledPage({ ...details, title }, { type: 'doc', content: html });
   } catch (error) {
     if (error instanceof PageTooLargeError) {
       throw new Error(`“${file.name}” is too large. A page can hold about 10 MB.`, { cause: error });

@@ -1,11 +1,13 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
+import { excalidraw } from './vite.excalidraw.ts'
 
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [
     react(),
+    excalidraw(),
     // The service worker keeps the app shell on the device, so Vault still opens while the
     // server is unreachable. Note data is not cached here; lib/localDb.ts keeps that.
     VitePWA({
@@ -32,6 +34,8 @@ export default defineConfig({
         navigateFallback: 'index.html',
         navigateFallbackDenylist: [/^\/api\//, /^\/notes(\/|$)/, /^\/health$/],
         cleanupOutdatedCaches: true,
+        // Larger files are skipped, and the drawing editor has to open offline too.
+        maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
       },
     }),
   ],

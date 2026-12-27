@@ -4,9 +4,10 @@ import { useOnline } from '../../lib/connectivity';
 import type { PageSession } from '../../lib/pages/session';
 import { getBodyInfo, updatePage, type Page } from '../../lib/pages/store';
 import ui from '../ui/ui.module.css';
+import { BarTitle } from './BarTitle';
 import { PageMenu } from './PageMenu';
 import p from './pages.module.css';
-import { titleOf, usePagesContext } from './view';
+import { titleOf, usePagesContext, type GetContent } from './view';
 
 function SaveState({ session }: { session: PageSession }) {
   const { save } = useSyncExternalStore(session.subscribe, session.getState);
@@ -35,8 +36,12 @@ interface PageBarProps {
   /** Close the page: back to where it was opened from, or to its folder. */
   onBack: () => void;
   onFolder: () => void;
-  onTitle: () => void;
-  getHtml?: () => string;
+  /** Go to the title on the page. Without it, the title is renamed here in the bar. */
+  onTitle?: () => void;
+  /** Start by renaming, here in the bar. */
+  focusTitle?: boolean;
+  /** What's on screen, for exporting. */
+  getContent?: GetContent;
   /** Controls of this page type, such as Text / Markdown. */
   children?: ReactNode;
   /** The same, for the menu; the bar has no room for them on a phone. */
@@ -44,7 +49,7 @@ interface PageBarProps {
 }
 
 export function PageBar(props: PageBarProps) {
-  const { page, session, sidebarOpen, onToggleSidebar, onBack, onFolder, onTitle, getHtml, children, menuItems } = props;
+  const { page, session, sidebarOpen, onToggleSidebar, onBack, onFolder, onTitle, focusTitle, getContent, children, menuItems } = props;
   const { folderOf } = usePagesContext();
   const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
   const closeMenu = useCallback(() => setMenuAnchor(null), []);
@@ -68,9 +73,13 @@ export function PageBar(props: PageBarProps) {
         {folderOf(page)?.name ?? 'All pages'}
       </button>
       <ChevronRight size={14} className={p.wideOnly} aria-hidden="true" />
-      <button type="button" className={p.barTitle} onClick={onTitle} title={session ? 'Rename' : undefined}>
-        {titleOf(page)}
-      </button>
+      {onTitle ? (
+        <button type="button" className={p.barTitle} onClick={onTitle} title={session ? 'Rename' : undefined}>
+          {titleOf(page)}
+        </button>
+      ) : (
+        <BarTitle page={page} readOnly={!session} autoFocus={focusTitle ?? false} />
+      )}
       {session && <SaveState session={session} />}
       <div className={p.grow} />
       <div className={p.wideOnly}>{children}</div>
@@ -102,7 +111,7 @@ export function PageBar(props: PageBarProps) {
         </>
       )}
       {menuAnchor && (
-        <PageMenu page={page} anchor={menuAnchor} onClose={closeMenu} getHtml={getHtml}>
+        <PageMenu page={page} anchor={menuAnchor} onClose={closeMenu} getContent={getContent}>
           {menuItems?.(closeMenu)}
         </PageMenu>
       )}

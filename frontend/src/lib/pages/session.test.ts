@@ -29,7 +29,7 @@ async function edit(device: Device, id: string) {
   device.switchTo();
   const { session, content } = (await device.app.session.PageSession.open(id))!;
   const screen = { html: (content as string | undefined) ?? '' };
-  session.attach(() => screen.html);
+  session.attach({ read: () => screen.html });
   return {
     session,
     screen,

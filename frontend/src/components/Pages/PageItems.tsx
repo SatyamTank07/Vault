@@ -1,7 +1,8 @@
 import { useCallback, useState } from 'react';
 import { MoreHorizontal, Pin } from 'lucide-react';
 import type { Page } from '../../lib/pages/store';
-import { formatWhen, formatWhenInline, type Block } from '../../lib/pages/text';
+import { formatWhen, formatWhenInline } from '../../lib/pages/text';
+import type { TextIndex } from '../../lib/pages/textIndex';
 import { useTags } from '../../lib/tags';
 import { TagDots } from '../Tags/TagChips';
 import { PageIcon } from './PageIcon';
@@ -12,12 +13,12 @@ import { titleOf, usePagesContext } from './view';
 
 interface PageItemsProps {
   pages: Page[];
-  blocks: Map<string, Block[]>;
+  text: TextIndex;
   layout: 'grid' | 'list' | 'phone';
 }
 
 /** Pages as cards, as a table, or as the rows of a phone. */
-export function PageItems({ pages, blocks, layout }: PageItemsProps) {
+export function PageItems({ pages, text, layout }: PageItemsProps) {
   const { openPage, folderOf } = usePagesContext();
   const tags = useTags();
   const [menu, setMenu] = useState<{ id: string; anchor: HTMLElement } | null>(null);
@@ -48,7 +49,7 @@ export function PageItems({ pages, blocks, layout }: PageItemsProps) {
           {pages.map((page) => (
             <article key={page.id} className={p.card}>
               <div className={p.preview} aria-hidden="true">
-                <PagePreview page={page} blocks={blocks.get(page.id)} />
+                <PagePreview page={page} blocks={text.blocks.get(page.id)} thumb={text.thumbs.get(page.id)} />
               </div>
               <div className={p.cardMeta}>
                 <PageIcon type={page.type} />

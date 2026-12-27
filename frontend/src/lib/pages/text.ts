@@ -1,4 +1,5 @@
 import { plainText } from '../noteText';
+import { drawingBlocks } from './drawing';
 import type { Page } from './store';
 import type { PageBody } from './types';
 
@@ -61,6 +62,7 @@ export function htmlBlocks(html: string): Block[] {
 }
 
 export function bodyBlocks(body: PageBody): Block[] {
+  if (body.type === 'drawing') return drawingBlocks(body.content);
   return body.type === 'doc' && typeof body.content === 'string' ? htmlBlocks(body.content) : [];
 }
 

@@ -11,11 +11,13 @@ import { bodyBlocks, type Block } from './text';
 
 export interface TextIndex {
   blocks: Map<string, Block[]>;
+  /** Small pictures (SVG) of the pages that have one. */
+  thumbs: Map<string, string>;
   /** Pages still to be read. */
   waiting: number;
 }
 
-const EMPTY: TextIndex = { blocks: new Map(), waiting: 0 };
+const EMPTY: TextIndex = { blocks: new Map(), thumbs: new Map(), waiting: 0 };
 let index: TextIndex = EMPTY;
 /** The `rev` of the content each entry was read from. */
 let revs = new Map<string, string>();
@@ -52,9 +54,13 @@ async function run() {
       const rev = getBodyInfo(id)?.rev;
       await idle();
       let blocks: Block[] = [];
+      let thumb: string | undefined;
       try {
         const opened = await loadBody(id);
-        if (opened?.body) blocks = bodyBlocks(opened.body);
+        if (opened?.body) {
+          blocks = bodyBlocks(opened.body);
+          thumb = opened.body.thumb;
+        }
       } catch (error) {
         console.error('Could not read a page for search:', id, error);
       }
@@ -62,7 +68,10 @@ async function run() {
       if (!active || getPages().status !== 'ready') break;
       // Marked as read even when it failed, or this would go round for ever.
       if (rev) revs.set(id, rev);
-      publish({ blocks: new Map(index.blocks).set(id, blocks), waiting: ids.length - 1 });
+      const thumbs = new Map(index.thumbs);
+      if (thumb) thumbs.set(id, thumb);
+      else thumbs.delete(id);
+      publish({ blocks: new Map(index.blocks).set(id, blocks), thumbs, waiting: ids.length - 1 });
     }
   } finally {
     running = false;
@@ -77,11 +86,13 @@ export function startTextIndex(): () => void {
     const gone = [...index.blocks.keys()].filter((id) => !pages.has(id));
     if (gone.length > 0) {
       const blocks = new Map(index.blocks);
+      const thumbs = new Map(index.thumbs);
       gone.forEach((id) => {
         blocks.delete(id);
+        thumbs.delete(id);
         revs.delete(id);
       });
-      publish({ ...index, blocks });
+      publish({ ...index, blocks, thumbs });
     }
     void run();
   };

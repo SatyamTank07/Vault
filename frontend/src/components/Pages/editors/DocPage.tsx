@@ -1,34 +1,20 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Editor } from '@tiptap/react';
 import { FileCode, FileText } from 'lucide-react';
-import type { PageSession } from '../../../lib/pages/session';
-import { subscribePages, updatePage, type Page } from '../../../lib/pages/store';
+import { subscribePages, updatePage } from '../../../lib/pages/store';
 import { useTags } from '../../../lib/tags';
 import { TagChips } from '../../Tags/TagChips';
 import { TagPicker } from '../../Tags/TagPicker';
 import { TipTapEditor, type EditorTools } from '../../TipTapEditor/TipTapEditor';
 import { MenuItem, MenuSeparator } from '../../ui/Menu';
 import { SegmentedControl } from '../../ui/SegmentedControl';
-import ui from '../../ui/ui.module.css';
 import { PageBar } from '../PageBar';
 import p from '../pages.module.css';
 import { TitleField } from '../TitleField';
 import { usePagesContext } from '../view';
 import { DocToolbar } from './DocToolbar';
-
-export interface DocPageProps {
-  page: Page;
-  session: PageSession;
-  content: string;
-  readOnly: boolean;
-  focusTitle: boolean;
-  sidebarOpen: boolean;
-  onToggleSidebar: () => void;
-  onBack: () => void;
-  onFolder: () => void;
-  /** Shown under the bar: in the trash, or two versions. */
-  notice: React.ReactNode;
-}
+import { SaveProblem } from './SaveProblem';
+import type { EditorPageProps } from './types';
 
 const loadConverter = () => import('../../../lib/pages/convert/markdown');
 type Converter = Awaited<ReturnType<typeof loadConverter>>;
@@ -43,8 +29,9 @@ interface Source {
 const renderToolbar = (tools: EditorTools) => <DocToolbar {...tools} />;
 
 /** A doc: the page bar, the tools and the text, which can also be edited as Markdown. */
-export function DocPage(props: DocPageProps) {
-  const { page, session, content, readOnly, focusTitle, sidebarOpen, onToggleSidebar, onBack, onFolder, notice } = props;
+export function DocPage(props: EditorPageProps) {
+  const { page, session, readOnly, focusTitle, sidebarOpen, onToggleSidebar, onBack, onFolder, notice } = props;
+  const content = typeof props.content === 'string' ? props.content : '';
   const { exportPage, notify } = usePagesContext();
   const tags = useTags();
   const editorRef = useRef<Editor | null>(null);
@@ -52,7 +39,6 @@ export function DocPage(props: DocPageProps) {
   const [source, setSource] = useState<Source | null>(null);
   /** The same, for the save timer and for changes from other devices. */
   const sourceRef = useRef<Source | null>(null);
-  const { save, large } = useSyncExternalStore(session.subscribe, session.getState);
 
   const showSource = useCallback((next: Source | null) => {
     sourceRef.current = next;
@@ -72,7 +58,7 @@ export function DocPage(props: DocPageProps) {
     (editor: Editor) => {
       if (editorRef.current === editor) return;
       editorRef.current = editor;
-      session.attach(read);
+      session.attach({ read });
       editor.on('update', () => session.changed());
     },
     [read, session],
@@ -159,7 +145,7 @@ export function DocPage(props: DocPageProps) {
           titleRef.current?.focus();
           titleRef.current?.select();
         }}
-        getHtml={read}
+        getContent={read}
         menuItems={(close) => (
           <div className={p.phoneOnly}>
             <MenuItem
@@ -187,25 +173,7 @@ export function DocPage(props: DocPageProps) {
         />
       </PageBar>
       {notice}
-      {(save === 'too-large' || save === 'failed' || large) && (
-        <div className={`${p.banner} ${p.bannerFlat}`} role="alert">
-          <div>
-            <b>
-              {save === 'too-large' ? 'This page is too large to save'
-              : save === 'failed' ? 'Your latest changes aren’t saved'
-              : 'This page is almost full'}
-            </b>
-            <p>
-              {save === 'too-large' ? 'A page holds about 10 MB. Remove something, or export it so nothing is lost.'
-              : save === 'failed' ? 'This device may be out of storage. Vault keeps trying; export the page to be safe.'
-              : 'A page holds about 10 MB. Consider starting a new one.'}
-            </p>
-          </div>
-          <button type="button" className={`${ui.btn} ${ui.primary} ${ui.sm}`} onClick={() => exportPage(page, read())}>
-            Export this page
-          </button>
-        </div>
-      )}
+      <SaveProblem session={session} onExport={() => exportPage(page, 'md', read)} />
       {/* The editor stays while Markdown is shown, so its undo history does too. */}
       <div className={p.docBody} hidden={source !== null}>
         <TipTapEditor

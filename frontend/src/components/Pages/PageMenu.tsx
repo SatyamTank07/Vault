@@ -3,22 +3,25 @@ import { Copy, Download, Folder as FolderIcon, FolderInput, FolderX, Pin, PinOff
 import { updatePage, type Page } from '../../lib/pages/store';
 import { TagOptions } from '../Tags/TagPicker';
 import { Menu, MenuItem, MenuSeparator } from '../ui/Menu';
-import { usePagesContext } from './view';
+import p from './pages.module.css';
+import { EXPORTS, usePagesContext, type GetContent } from './view';
 
 interface PageMenuProps {
   page: Page;
   anchor: HTMLElement | null;
   onClose: () => void;
   /** What's on screen, when the page is open. */
-  getHtml?: () => string;
+  getContent?: GetContent;
   /** Items shown before the usual ones. */
   children?: ReactNode;
 }
 
 /** What can be done with a page, on its card and in its bar. Mount it only while it is open. */
-export function PageMenu({ page, anchor, onClose, getHtml, children }: PageMenuProps) {
+export function PageMenu({ page, anchor, onClose, getContent, children }: PageMenuProps) {
   const { folders, folderOf, duplicate, exportPage, trash } = usePagesContext();
-  const [view, setView] = useState<'main' | 'folder' | 'tags'>('main');
+  const [view, setView] = useState<'main' | 'folder' | 'tags' | 'export'>('main');
+
+  const exports = EXPORTS[page.type];
 
   const pick = (action: () => unknown) => () => {
     onClose();
@@ -48,6 +51,15 @@ export function PageMenu({ page, anchor, onClose, getHtml, children }: PageMenuP
             No folder
           </MenuItem>
         </>
+      ) : view === 'export' ? (
+        exports.map(({ format, label, hint }) => (
+          <MenuItem key={format} icon={<Download size={15} />} onSelect={pick(() => exportPage(page, format, getContent))}>
+            <span className={p.menuText}>
+              <b>{label}</b>
+              <small>{hint}</small>
+            </span>
+          </MenuItem>
+        ))
       ) : view === 'tags' ? (
         <TagOptions selected={page.tag_ids} onChange={(tag_ids) => void updatePage(page.id, { tag_ids })} />
       ) : (
@@ -68,11 +80,15 @@ export function PageMenu({ page, anchor, onClose, getHtml, children }: PageMenuP
           <MenuItem icon={<Copy size={15} />} onSelect={pick(() => duplicate(page))}>
             Duplicate
           </MenuItem>
-          {page.type === 'doc' && (
-            <MenuItem icon={<Download size={15} />} onSelect={pick(() => exportPage(page, getHtml?.()))}>
-              Export as .md
+          {exports.length === 1 ? (
+            <MenuItem icon={<Download size={15} />} onSelect={pick(() => exportPage(page, exports[0].format, getContent))}>
+              Export as .{exports[0].format}
             </MenuItem>
-          )}
+          ) : exports.length > 1 ? (
+            <MenuItem icon={<Download size={15} />} onSelect={() => setView('export')}>
+              Export
+            </MenuItem>
+          ) : null}
           <MenuSeparator />
           <MenuItem danger icon={<Trash2 size={15} />} onSelect={pick(() => trash(page))}>
             Move to trash
