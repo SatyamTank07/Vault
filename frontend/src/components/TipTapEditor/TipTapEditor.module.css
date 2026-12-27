@@ -275,6 +275,80 @@
   }
 }
 
+.editorContent :global(.tiptap .tableWrapper) { overflow-x: auto; }
+
+.editorContent :global(.tiptap table) {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.editorContent :global(.tiptap th),
+.editorContent :global(.tiptap td) {
+  position: relative;
+  min-width: 90px;
+  border: 1px solid var(--line);
+  padding: 6px 11px;
+  text-align: left;
+  vertical-align: top;
+}
+
+.editorContent :global(.tiptap th) { background: var(--subtle); font-weight: 600; }
+
+/* Cells selected by dragging across them. */
+.editorContent :global(.tiptap .selectedCell::after) {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--accent);
+  opacity: 0.14;
+  pointer-events: none;
+}
+
+.editorContent :global(.tiptap hr) {
+  border: 0;
+  border-top: 1px solid var(--line-strong);
+  margin: 1.4em 0;
+}
+
+/* ---------- A page in Notes: toolbar strip, then one scrolling column ---------- */
+.pageEditor {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.pageScroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  background: var(--surface);
+}
+
+.pageColumn {
+  max-width: 720px;
+  min-height: 100%;
+  margin: 0 auto;
+  padding: 30px 24px 40px;
+  display: flex;
+  flex-direction: column;
+}
+
+.pageContent {
+  padding: 0;
+  font-size: 15px;
+  line-height: 1.6;
+  color: var(--fg);
+}
+
+/* Room to tap below the last line. */
+.pageContent :global(.tiptap) { padding-bottom: 30vh; }
+.pageContent :global(.tiptap h1) { font-size: 22px; margin-top: 1.2em; }
+.pageContent :global(.tiptap h2) { font-size: 18px; letter-spacing: -0.01em; margin-top: 1.25em; }
+.pageContent :global(.tiptap h3) { font-size: 16px; margin-top: 1.1em; }
+.pageContent :global(.tiptap > :first-child) { margin-top: 0; }
+
 .selectedImage {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
@@ -285,6 +359,10 @@
 }
 
 @media (max-width: 700px) {
+  /* The toolbar sits at the bottom, next to the thumb (and right above the keyboard). */
+  .pageEditor { flex-direction: column-reverse; }
+  .pageColumn { padding: 22px 18px 32px; }
+
   .editorContainer {
     min-height: 200px;
   }

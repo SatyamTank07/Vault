@@ -6,21 +6,46 @@ import {
   clearLocalDb,
   deleteLocalImages,
   deleteOutboxOps,
+  forgetPage,
   getHisabCursor,
   getLocalImage,
+  getPageBody,
+  getPagesCursor,
+  isQueuedForPage,
   listLocalImages,
+  listPageBodies,
   loadOutbox,
+  loadPageRows,
   loadSnapshot,
   putHisabConflict,
   putLocalImage,
   putOutboxOp,
+  rebasePageBody,
+  saveDownloadedBody,
   saveHisabRows,
+  savePageBodyAndOp,
+  savePageRows,
   saveSnapshot,
+  settlePageBody,
+  type HeldBody,
   type HisabRow,
   type LocalNote,
+  type LocalPageBody,
+  type PageRow,
   type Snapshot,
 } from './localDb';
-import { applyOp, cloneSnapshot, coalesce, emptySnapshot, type OpPayload, type OpType, type QueuedOp } from './ops';
+import {
+  applyOp,
+  cloneSnapshot,
+  coalesce,
+  emptySnapshot,
+  mergeTarget,
+  type OpPayload,
+  type OpType,
+  type PageOpNotes,
+  type QueuedOp,
+} from './ops';
+import { buildConflictedCopy, buildRecreated, mergeMetaOps, type NewPage } from './pages/conflicts';
 
 /**
  * The vault as this device sees it: the last snapshot from the server plus the changes made here
@@ -31,12 +56,26 @@ import { applyOp, cloneSnapshot, coalesce, emptySnapshot, type OpPayload, type O
 
 const CLIENT_ID_KEY = 'vault_sync_client_id';
 const PUSH_BATCH = 100;
+/** nginx refuses requests over 25 MB, and the same batch would then fail forever. */
+const PUSH_BATCH_BYTES = 8 * 1024 * 1024;
 const SYNC_DEBOUNCE_MS = 800;
 const SYNC_INTERVAL_MS = 60_000;
 const IMAGE_DOWNLOADS_AT_ONCE = 3;
 const HISAB_PAGE = 1000;
+const PAGES_PAGE = 500;
+const BODY_DOWNLOADS_AT_ONCE = 3;
 export const SYNC_CONFLICT_EVENT = 'vault:sync-conflict';
 export const SYNC_SIGN_IN_EVENT = 'vault:sync-sign-in';
+/** Two devices disagreed about a page of the Notes section; see PageConflict. */
+export const PAGE_CONFLICT_EVENT = 'vault:page-conflict';
+
+export type PageConflict =
+  /** Both versions of the content were kept: `copyId` holds the other device's. */
+  | { kind: 'copy'; id: string; copyId: string }
+  /** Edited here, deleted for good elsewhere: it lives on as `newId`. */
+  | { kind: 'recreated'; id: string; newId: string }
+  /** Deleted for good here, but changed elsewhere: it stays. */
+  | { kind: 'kept'; id: string };
 
 let activeUserId: string | null = null;
 let opening: Promise<void> | null = null;
@@ -82,6 +121,36 @@ export function getHisabOps(): QueuedOp[] {
   return [...confirmed, ...outbox].filter(isHisabOp);
 }
 
+/**
+ * What changed for the Notes section (lib/pages/store.ts): its queued ops, the pulled details,
+ * the stored content, or everything (the replica closed).
+ */
+export type PagesChange = 'ops' | 'records' | 'bodies' | 'closed';
+const pagesListeners = new Set<(change: PagesChange) => void>();
+
+export function onPagesChange(listener: (change: PagesChange) => void): () => void {
+  pagesListeners.add(listener);
+  return () => pagesListeners.delete(listener);
+}
+
+function notifyPages(change: PagesChange) {
+  pagesListeners.forEach((listener) => listener(change));
+}
+
+/** Set once this session's first pull of pages has succeeded; emptying the trash waits for it. */
+let pagesPulled = false;
+
+export function hasPulledPages(): boolean {
+  return pagesPulled;
+}
+
+const isPageOp = (op: QueuedOp) => op.type === 'page_meta' || op.type === 'page_body' || op.type === 'page_delete';
+
+/** Page changes the server hasn't sent back in a pull yet, oldest first. */
+export function getPageOps(): QueuedOp[] {
+  return [...confirmed, ...outbox].filter(isPageOp);
+}
+
 export interface SyncStatus {
   pending: number;
   syncing: boolean;
@@ -113,6 +182,7 @@ function rebuild() {
   viewListeners.forEach((listener) => listener());
   if (status.pending !== outbox.length) setStatus({ pending: outbox.length });
   notifyHisab('ops');
+  notifyPages('ops');
 }
 
 async function reloadFromDb(userId: string) {
@@ -125,8 +195,8 @@ async function reloadFromDb(userId: string) {
   rebuild();
 }
 
-/** What another tab should refresh: the outbox (always), plus Hisab rows or conflicts when they changed. */
-type ChannelMessage = 'changed' | 'hisab-records' | 'hisab-conflicts';
+/** What another tab should refresh: the outbox (always), plus Hisab or page data when it changed. */
+type ChannelMessage = 'changed' | 'hisab-records' | 'hisab-conflicts' | 'page-records' | 'page-bodies';
 
 function broadcastChange(message: ChannelMessage = 'changed') {
   channel?.postMessage(message);
@@ -144,9 +214,12 @@ export function openReplica(userId: string): Promise<void> {
       void reloadFromDb(userId);
       if (event.data === 'hisab-records') notifyHisab('records');
       if (event.data === 'hisab-conflicts') notifyHisab('conflicts');
+      if (event.data === 'page-records') notifyPages('records');
+      if (event.data === 'page-bodies') notifyPages('bodies');
     };
   }
   hisabPulled = false;
+  pagesPulled = false;
   loaded = reloadFromDb(userId).catch((error) => {
     console.error('Failed to read the local copy:', error);
     rebuild();
@@ -169,13 +242,17 @@ export function closeReplica() {
   opening = null;
   loaded = null;
   hisabPulled = false;
+  pagesPulled = false;
   base = null;
   confirmed = [];
   outbox = [];
   view = null;
   setStatus({ pending: 0, syncing: false, signInRequired: false, lastSyncedAt: null });
   viewListeners.forEach((listener) => listener());
-  if (wasOpen) notifyHisab('closed');
+  if (wasOpen) {
+    notifyHisab('closed');
+    notifyPages('closed');
+  }
 }
 
 export function getView(): Snapshot {
@@ -211,7 +288,7 @@ export function hasPendingChanges(): boolean {
 let inFlight = new Set<string>();
 
 /** Make a change: show it now, and queue it for the server. */
-export async function enqueue(type: OpType, payload: OpPayload): Promise<void> {
+export async function enqueue(type: OpType, payload: OpPayload, local?: PageOpNotes): Promise<void> {
   const userId = activeUserId;
   if (!userId) return;
 
@@ -222,11 +299,13 @@ export async function enqueue(type: OpType, payload: OpPayload): Promise<void> {
   }
 
   let op: QueuedOp = { op_id: crypto.randomUUID(), type, payload, created_at: new Date().toISOString() };
-  const last = outbox[outbox.length - 1];
-  const merged = last && !inFlight.has(last.op_id) ? coalesce(last, op) : null;
+  if (local) op.local = local;
+  const index = mergeTarget(outbox, op);
+  const target = outbox[index];
+  const merged = target && !inFlight.has(target.op_id) ? coalesce(target, op) : null;
   if (merged) {
     op = merged;
-    outbox = [...outbox.slice(0, -1), op];
+    outbox = outbox.map((queued, i) => (i === index ? op : queued));
   } else {
     outbox = [...outbox, op];
   }
@@ -239,6 +318,62 @@ export async function enqueue(type: OpType, payload: OpPayload): Promise<void> {
   }
   broadcastChange();
   scheduleSync(SYNC_DEBOUNCE_MS);
+}
+
+// ─── Pages of the Notes section ───
+
+/** Save a page's content (already encrypted). Returns its `rev`, for the next save to start from. */
+export async function savePageContent(
+  id: string,
+  body: string,
+  details: { held: HeldBody; meta: string; editedAt: string; uploads: string[] },
+): Promise<string> {
+  const userId = activeUserId;
+  if (!userId) throw new Error('Vault is locked.');
+  const rev = crypto.randomUUID();
+  // One queued body per page: a newer one takes the slot of a queued one that isn't being sent.
+  const queued = outbox.find((op) => op.type === 'page_body' && op.payload.id === id && !inFlight.has(op.op_id));
+  const op = await savePageBodyAndOp(userId, { id, body, rev }, details.held, {
+    seq: queued?.seq,
+    op_id: crypto.randomUUID(),
+    type: 'page_body',
+    payload: { id, edited_at: details.editedAt, referenced_uploads: details.uploads },
+    local: { rev, meta: details.meta },
+    created_at: details.editedAt,
+  });
+  if (activeUserId !== userId) return rev;
+  outbox = [...outbox.filter((other) => other.seq !== op.seq), op].sort(bySeq);
+  rebuild();
+  notifyPages('bodies');
+  broadcastChange('page-bodies');
+  scheduleSync(SYNC_DEBOUNCE_MS);
+  return rev;
+}
+
+/** Ops still being written to IndexedDB have no seq yet; they are the newest. */
+const bySeq = (a: QueuedOp, b: QueuedOp) => (a.seq ?? Infinity) - (b.seq ?? Infinity) || 0;
+
+/** Delete a page or folder for good, along with anything still queued for it. */
+export async function deletePage(id: string, known: { meta_version: number; body_version: number } | null): Promise<void> {
+  const userId = activeUserId;
+  if (!userId) return;
+  outbox = outbox.filter((op) => inFlight.has(op.op_id) || !isQueuedForPage(op, id));
+  await forgetPage(userId, id);
+  await enqueue('page_delete', {
+    id,
+    base_meta_version: known?.meta_version ?? null,
+    base_body_version: known?.body_version ?? null,
+  });
+}
+
+/** A page's stored content, downloading it if this device doesn't have it. Null if there is none. */
+export async function readPageContent(id: string): Promise<LocalPageBody | null> {
+  const userId = activeUserId;
+  if (!userId) return null;
+  const stored = await getPageBody(userId, id);
+  if (stored) return stored;
+  await downloadBody(userId, id);
+  return (await getPageBody(userId, id)) ?? null;
 }
 
 // ─── Sync ───
@@ -291,6 +426,7 @@ export async function sync(): Promise<void> {
       outcome = await pushOutbox(userId);
       if (outcome === 'ok') outcome = await pullSnapshot(userId);
       if (outcome === 'ok') outcome = await pullHisabChanges(userId);
+      if (outcome === 'ok') outcome = await pullPageChanges(userId);
     });
   } catch (error) {
     // fetch rejects when the network is down; anything else is a bug worth seeing.
@@ -332,7 +468,7 @@ async function pushOutbox(userId: string): Promise<Outcome> {
       const problem = await pushImageOp(userId, op);
       inFlight = new Set();
       if (problem) return problem;
-      if (op.seq !== undefined) await deleteOutboxOps(userId, [op.seq]);
+      await deleteOutboxOps(userId, [op]);
       await refreshOutbox(userId, new Set([op.op_id]));
       if (activeUserId !== userId) return 'failed';
       setStatus({ pending: outbox.length });
@@ -342,17 +478,19 @@ async function pushOutbox(userId: string): Promise<Outcome> {
 
     // JSON ops up to the next image op, so the server sees changes in the order they were made.
     const firstImage = outbox.findIndex(isImageOp);
-    const batch = outbox.slice(0, Math.min(PUSH_BATCH, firstImage === -1 ? outbox.length : firstImage));
+    const ready = outbox.slice(0, Math.min(PUSH_BATCH, firstImage === -1 ? outbox.length : firstImage));
+    inFlight = new Set(ready.map((op) => op.op_id));
+    const { batch, ops, superseded } = await buildBatch(userId, ready);
     inFlight = new Set(batch.map((op) => op.op_id));
+    if (superseded.length > 0) {
+      await deleteOutboxOps(userId, superseded);
+      await refreshOutbox(userId, new Set(superseded.map((op) => op.op_id)));
+      if (activeUserId !== userId) return 'failed';
+      if (batch.length === 0) continue;
+    }
     const response = await apiFetch(
       '/api/sync/push',
-      {
-        method: 'POST',
-        body: JSON.stringify({
-          client_id: getClientId(),
-          ops: batch.map(({ op_id, type, payload }) => ({ op_id, type, payload })),
-        }),
-      },
+      { method: 'POST', body: `{"client_id":${JSON.stringify(getClientId())},"ops":[${ops.join(',')}]}` },
       { suppressUnauthorizedEvent: true },
     );
     const problem = classify(response);
@@ -360,10 +498,10 @@ async function pushOutbox(userId: string): Promise<Outcome> {
 
     const { results } = (await response.json()) as { results: SyncResult[] };
     if (activeUserId !== userId) return 'failed';
-    const done: QueuedOp[] = [];
+    const done: QueuedOp[] = await settlePageResults(userId, batch, results);
     for (const result of results) {
       const op = batch.find((candidate) => candidate.op_id === result.op_id);
-      if (!op) continue;
+      if (!op || isPageOp(op)) continue;
       if (result.result === 'conflict' && isHisabOp(op)) {
         await keepHisabConflict(userId, op, result.record);
       } else if (result.result === 'conflict') {
@@ -375,10 +513,7 @@ async function pushOutbox(userId: string): Promise<Outcome> {
       done.push(op);
     }
 
-    await deleteOutboxOps(
-      userId,
-      done.map((op) => op.seq).filter((seq): seq is number => seq !== undefined),
-    );
+    await deleteOutboxOps(userId, done);
     const doneIds = new Set(done.map((op) => op.op_id));
     confirmed = [...confirmed, ...done.filter((op) => results.find((r) => r.op_id === op.op_id)?.result === 'applied')];
     await refreshOutbox(userId, doneIds);
@@ -389,6 +524,35 @@ async function pushOutbox(userId: string): Promise<Outcome> {
     if (done.length === 0) break;
   }
   return 'ok';
+}
+
+/**
+ * The ops to send now, as JSON: from the front of the queue up to PUSH_BATCH_BYTES, always at least
+ * one. A page_body gets its content here; one whose content was saved again since is superseded.
+ */
+async function buildBatch(userId: string, ready: QueuedOp[]) {
+  const batch: QueuedOp[] = [];
+  const ops: string[] = [];
+  const superseded: QueuedOp[] = [];
+  let bytes = 0;
+  for (const op of ready) {
+    let payload = op.payload;
+    if (op.type === 'page_body') {
+      const stored = await getPageBody(userId, op.payload.id);
+      if (!stored || stored.rev !== op.local?.rev) {
+        superseded.push(op);
+        continue;
+      }
+      payload = { ...payload, body: stored.body };
+    }
+    // Close enough to its size in bytes: the bulky parts are base64.
+    const json = JSON.stringify({ op_id: op.op_id, type: op.type, payload });
+    if (batch.length > 0 && bytes + json.length > PUSH_BATCH_BYTES) break;
+    bytes += json.length;
+    batch.push(op);
+    ops.push(json);
+  }
+  return { batch, ops, superseded };
 }
 
 const isImageOp = (op: QueuedOp) => op.type === 'upload' || op.type === 'delete_upload';
@@ -473,7 +637,7 @@ export async function discardUpload(path: string): Promise<void> {
   if (queued && !inFlight.has(queued.op_id)) {
     // Never reached the server: forget it here and nothing needs sending.
     outbox = outbox.filter((op) => op !== queued);
-    if (queued.seq !== undefined) await deleteOutboxOps(userId, [queued.seq]);
+    await deleteOutboxOps(userId, [queued]);
     setStatus({ pending: outbox.length });
     broadcastChange();
   } else {
@@ -527,8 +691,8 @@ async function pullSnapshot(userId: string): Promise<Outcome> {
   if (activeUserId !== userId) return 'failed';
   await saveSnapshot(userId, fresh);
   base = fresh;
-  // Hisab ops stay until the Hisab pull brings their rows back.
-  confirmed = confirmed.filter(isHisabOp);
+  // Hisab and page ops stay until their own pulls bring the rows back.
+  confirmed = confirmed.filter((op) => isHisabOp(op) || isPageOp(op));
   await refreshOutbox(userId);
   setStatus({ lastSyncedAt: fresh.server_time });
   rebuild();
@@ -571,6 +735,235 @@ async function pullHisabChanges(userId: string): Promise<Outcome> {
   return 'ok';
 }
 
+/** Pull the details of pages changed since the last pull, then their content in the background. */
+async function pullPageChanges(userId: string): Promise<Outcome> {
+  if (activeUserId !== userId) return 'failed';
+  let since = (await getPagesCursor(userId)) ?? 0;
+  let changed = !pagesPulled;
+  for (let page = 0; page < 1000; page++) {
+    const response = await apiFetch(
+      `/api/pages/changes?since=${since}&limit=${PAGES_PAGE}`,
+      {},
+      { suppressUnauthorizedEvent: true },
+    );
+    const problem = classify(response);
+    if (problem) return problem;
+    const body = (await response.json()) as { pages: PageRow[]; next_since: number; more: boolean };
+    if (activeUserId !== userId) return 'failed';
+    await savePageRows(userId, body.pages, body.next_since);
+    changed ||= body.pages.length > 0;
+    since = body.next_since;
+    if (!body.more) break;
+  }
+  changed ||= confirmed.some(isPageOp);
+  confirmed = confirmed.filter((op) => !isPageOp(op));
+  pagesPulled = true;
+  if (changed) {
+    notifyPages('records');
+    broadcastChange('page-records');
+  }
+  void syncPageBodies(userId);
+  return 'ok';
+}
+
+/** Fetch one page's content and keep it. False when the server can't be reached right now. */
+async function downloadBody(userId: string, id: string): Promise<boolean> {
+  try {
+    const response = await apiFetch(`/api/pages/${id}/body`, {}, { suppressUnauthorizedEvent: true });
+    if (!response.ok) return !isServerUnreachable(response) && response.status !== 401;
+    const { body, body_version } = (await response.json()) as { body: string | null; body_version: number };
+    if (activeUserId !== userId) return false;
+    if (body && (await saveDownloadedBody(userId, id, body, body_version))) {
+      notifyPages('bodies');
+      broadcastChange('page-bodies');
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+let bodySyncRunning = false;
+
+/** Download content this device lacks or has an older version of, most recently edited first. */
+async function syncPageBodies(userId: string) {
+  if (bodySyncRunning) return;
+  bodySyncRunning = true;
+  try {
+    const [rows, stored] = await Promise.all([loadPageRows(userId), listPageBodies(userId)]);
+    const missing = rows
+      .filter((row) => {
+        const have = stored.get(row.id);
+        return !row.deleted && row.body_version > 0 && !(have && (have.pending || have.body_version >= row.body_version));
+      })
+      .sort((a, b) => (b.edited_at ?? '').localeCompare(a.edited_at ?? ''));
+    const worker = async () => {
+      for (let row = missing.shift(); row; row = missing.shift()) {
+        if (activeUserId !== userId) return;
+        // Offline again: the next sync carries on.
+        if (!(await downloadBody(userId, row.id))) return;
+      }
+    };
+    await Promise.all(Array.from({ length: BODY_DOWNLOADS_AT_ONCE }, worker));
+  } catch (error) {
+    console.error('Failed to keep pages offline:', error);
+  } finally {
+    bodySyncRunning = false;
+  }
+}
+
+function announcePageConflict(detail: PageConflict) {
+  window.dispatchEvent(new CustomEvent(PAGE_CONFLICT_EVENT, { detail }));
+}
+
+/**
+ * Deal with the server's answers for the page ops of a batch. Returns the ops that are done;
+ * conflicts that can't be settled yet (vault locked, server out of reach) stay queued.
+ */
+async function settlePageResults(userId: string, batch: QueuedOp[], results: SyncResult[]): Promise<QueuedOp[]> {
+  const byId = new Map(results.map((result) => [result.op_id, result]));
+  const answered = batch.filter((op) => isPageOp(op) && byId.has(op.op_id));
+  if (answered.length === 0) return [];
+  const done: QueuedOp[] = [];
+  const conflicts = new Map<string, QueuedOp[]>();
+  const rows: PageRow[] = [];
+
+  for (const op of answered) {
+    const { result, detail, page } = byId.get(op.op_id)!;
+    const id: string = op.payload.id;
+    if (result === 'conflict') {
+      if (page) conflicts.set(id, [...(conflicts.get(id) ?? []), op]);
+      else done.push(op);
+      continue;
+    }
+    if (page) rows.push(page);
+    if (op.type === 'page_body') {
+      await settlePageBody(userId, id, op.local?.rev, result === 'applied' ? { version: page?.body_version } : 'rejected');
+    }
+    if (result !== 'applied') console.error(`Sync: the server rejected a change (${op.type}):`, detail ?? result);
+    done.push(op);
+  }
+
+  for (const [id, ops] of conflicts) {
+    const server = byId.get(ops[ops.length - 1].op_id)!.page!;
+    try {
+      if (!(await settlePageConflict(userId, server, ops))) continue;
+    } catch (error) {
+      if (!(error instanceof TypeError)) console.error('Failed to settle a page conflict:', id, error);
+      continue;
+    }
+    rows.push(server);
+    done.push(...ops);
+  }
+
+  if (activeUserId !== userId) return done;
+  await savePageRows(userId, rows);
+  notifyPages('records');
+  notifyPages('bodies');
+  broadcastChange('page-records');
+  broadcastChange('page-bodies');
+  return done;
+}
+
+/** Another device changed the page first. Returns false to try again later. */
+async function settlePageConflict(userId: string, server: PageRow, ops: QueuedOp[]): Promise<boolean> {
+  const key = getActiveVaultKey();
+  if (!key) return false;
+  const id = server.id;
+  const metaOps = ops.filter((op) => op.type === 'page_meta');
+  const bodyOp = ops.find((op) => op.type === 'page_body');
+  const later = (type: OpType) =>
+    outbox.find((op) => op.type === type && op.payload.id === id && !ops.some((sent) => sent.op_id === op.op_id));
+
+  if (server.deleted) {
+    const stored = await getPageBody(userId, id);
+    const edited = bodyOp ?? later('page_body');
+    if (edited && stored) {
+      const page = await buildRecreated({ id, meta: edited.local?.meta, ours: stored.body }, key, copyImageTo);
+      await addPage(page);
+      await forgetPage(userId, id);
+      outbox = outbox.filter((op) => inFlight.has(op.op_id) || !isQueuedForPage(op, id));
+      announcePageConflict({ kind: 'recreated', id, newId: page.id });
+    }
+    return true;
+  }
+
+  if (metaOps.length > 0) {
+    for (;;) {
+      const newer = later('page_meta');
+      const merged = await mergeMetaOps(server, newer ? [...metaOps, newer] : metaOps, key);
+      if (!merged) break;
+      // Renamed again while this was being worked out: start over with that included.
+      if (later('page_meta')?.op_id !== newer?.op_id) continue;
+      const replaced = newer ?? metaOps[metaOps.length - 1];
+      await requeue(userId, replaced, {
+        ...replaced,
+        op_id: crypto.randomUUID(),
+        payload: { id, meta: merged.meta, base_version: server.meta_version },
+        local: { fields: merged.fields },
+      });
+      break;
+    }
+  }
+
+  if (bodyOp) {
+    const response = await apiFetch(`/api/pages/${id}/body`, {}, { suppressUnauthorizedEvent: true });
+    // 404: deleted a moment ago. The next push says so, and the page is brought back then.
+    if (!response.ok) return false;
+    const theirs = (await response.json()) as { body: string | null; body_version: number };
+    const ours = await getPageBody(userId, id);
+    const copy =
+      theirs.body && (await buildConflictedCopy({ id, meta: server.meta, theirs: theirs.body, ours: ours?.body }, key, copyImageTo));
+    if (copy) await addPage(copy);
+    // The other device's save may have removed images that only this version still uses.
+    for (const filename of (bodyOp.payload.referenced_uploads as string[] | undefined) ?? []) {
+      await uploadAgain(userId, id, filename);
+    }
+    await rebasePageBody(userId, bodyOp, theirs.body_version);
+    if (copy) announcePageConflict({ kind: 'copy', id, copyId: copy.id });
+  }
+
+  if (ops.some((op) => op.type === 'page_delete')) announcePageConflict({ kind: 'kept', id });
+  return true;
+}
+
+/** Put a reworked op in the queue slot of the one it replaces. */
+async function requeue(userId: string, replaced: QueuedOp, op: QueuedOp) {
+  outbox = outbox.map((queued) => (queued.op_id === replaced.op_id ? op : queued));
+  op.seq = await putOutboxOp(userId, op);
+}
+
+/** Store a page built from another one (a copy, or one brought back) and queue it. */
+export async function addPage(page: NewPage) {
+  await enqueue('page_meta', { id: page.id, meta: page.meta, base_version: null }, { fields: null });
+  await savePageContent(page.id, page.body, {
+    held: { rev: null, version: 0 },
+    meta: page.meta,
+    editedAt: new Date().toISOString(),
+    uploads: page.uploads,
+  });
+}
+
+/** Copy an image into another page. Null if neither this device nor the server has it. */
+export async function copyImageTo(path: string, pageId: string): Promise<string | null> {
+  let data = await readLocalImage(path);
+  if (!data) {
+    const response = await apiFetch(path, {}, { suppressUnauthorizedEvent: true });
+    if (isServerUnreachable(response)) throw new TypeError('Server out of reach');
+    if (!response.ok) return null;
+    data = await response.arrayBuffer();
+  }
+  return queueImageUpload(pageId, new Blob([data]));
+}
+
+/** Uploading a name the server still has does nothing, so this is safe to repeat. */
+async function uploadAgain(userId: string, pageId: string, filename: string) {
+  const image = await getLocalImage(userId, uploadPath(pageId, filename));
+  if (!image || image.pending) return;
+  await putLocalImage(userId, { ...image, pending: true });
+  await enqueue('upload', { note_id: pageId, filename });
+}
+
 /**
  * Another device changed a Hisab record first. A deterministic op (default categories, auto-posted
  * occurrences) made the same record, so the server copy is fine; otherwise keep this device's
@@ -589,6 +982,7 @@ interface SyncResult {
   detail?: string | null;
   note?: LocalNote | null;
   record?: HisabRow | null;
+  page?: PageRow | null;
 }
 
 function today(): string {

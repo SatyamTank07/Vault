@@ -15,6 +15,16 @@ declare module '@tiptap/react' {
   }
 }
 
+/** The end of the <details> block that `src` starts with (toggles can be nested), or -1. */
+const findDetailsEnd = (src: string): number => {
+  let depth = 0;
+  for (const match of src.matchAll(/<(\/?)details\b[^>]*>/gi)) {
+    depth += match[1] ? -1 : 1;
+    if (depth === 0) return match.index + match[0].length;
+  }
+  return -1;
+};
+
 /** Depth of the innermost toggle around the cursor, or -1. */
 const findToggleDepth = (editor: Editor): number => {
   const { $from } = editor.state.selection;
@@ -61,6 +71,42 @@ export const Toggle = Node.create({
 
   renderHTML({ HTMLAttributes }) {
     return ['div', { ...HTMLAttributes, 'data-type': 'toggle' }, 0];
+  },
+
+  // In Markdown a toggle is a <details> block, which many other apps can show too.
+  markdownTokenizer: {
+    name: 'toggle',
+    level: 'block',
+    start: (src) => src.search(/<details\b/i),
+    tokenize: (src, _tokens, lexer) => {
+      const opening = /^<details\b([^>]*)>/i.exec(src);
+      const end = opening ? findDetailsEnd(src) : -1;
+      if (!opening || end < 0) return undefined;
+      const inner = src.slice(opening[0].length, end - '</details>'.length);
+      const summary = /^\s*<summary\b[^>]*>([\s\S]*?)<\/summary>/i.exec(inner);
+      const body = inner.slice(summary?.[0].length ?? 0).trim();
+      return {
+        type: 'toggle',
+        raw: src.slice(0, end),
+        open: /\bopen\b/i.test(opening[1]),
+        summary: lexer.blockTokens(summary?.[1].trim() ?? ''),
+        tokens: lexer.blockTokens(body),
+      };
+    },
+  },
+  parseMarkdown: (token, helpers) => {
+    const line = helpers.parseChildren(token.summary ?? []);
+    return {
+      type: 'toggle',
+      attrs: { open: token.open === true },
+      content: [...(line.length ? line : [{ type: 'paragraph' }]), ...helpers.parseChildren(token.tokens ?? [])],
+    };
+  },
+  renderMarkdown: (node, helpers) => {
+    const [line, ...rest] = node.content ?? [];
+    const summary = line ? helpers.renderChildren([line]).trim() : '';
+    const body = rest.length ? `${helpers.renderChildren(rest, '\n\n').trim()}\n\n` : '';
+    return `<details${node.attrs?.open ? ' open' : ''}>\n<summary>${summary}</summary>\n\n${body}</details>`;
   },
 
   addCommands() {

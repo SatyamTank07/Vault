@@ -1036,8 +1036,8 @@ def _hisab_row(row) -> dict:
     }
 
 
-def _lock_hisab(db: Session, user_id: str) -> None:
-    """Serialise this user's Hisab writes until commit, so their seq order is their commit order.
+def _lock_user_writes(db: Session, user_id: str) -> None:
+    """Serialise this user's Hisab and page writes until commit, so seq order is commit order.
 
     Without it a slower write could commit a smaller seq after a device already pulled past it,
     and that device would never see the change.
@@ -1055,7 +1055,7 @@ def _write_hisab(db: Session, user_id: str, client_id: str, payload: dict, delet
         if not isinstance(data, str) or not data.startswith("v1:") or len(data) > HISAB_MAX_DATA:
             raise ValueError("data must be a v1: ciphertext of at most 64 KB")
 
-    _lock_hisab(db, user_id)
+    _lock_user_writes(db, user_id)
     row = db.query(models.HisabRecord).filter(models.HisabRecord.id == record_id).first()
     if row is None:
         if delete:
@@ -1114,6 +1114,146 @@ def get_hisab_changes(db: Session, user_id: str, since: int, limit: int) -> dict
         "next_since": rows[-1].seq if rows else since,
         "more": len(rows) == limit,
     }
+
+
+PAGE_MAX_META = 32 * 1024
+PAGE_MAX_BODY = 10 * 1024 * 1024
+
+
+def _page_row(row) -> dict:
+    return {
+        "id": row.id,
+        "meta": row.meta,
+        "meta_version": row.meta_version,
+        "body_version": row.body_version,
+        "edited_at": row.edited_at,
+        "deleted": row.deleted,
+        "seq": row.seq,
+    }
+
+
+def _next_page_seq(db: Session) -> int:
+    return db.scalar(select(models.PAGES_SEQ.next_value()))
+
+
+def _write_page(db: Session, user_id: str, client_id: str, op_type: str, payload: dict) -> dict:
+    """Apply page_meta, page_body or page_delete. A write is stale, and refused as a conflict, when
+    another device changed that part after this one last saw it."""
+    page_id = _require_uuid(payload.get("id"))
+    if op_type == "page_meta":
+        meta = payload.get("meta")
+        if not isinstance(meta, str) or not meta.startswith("v1:") or len(meta) > PAGE_MAX_META:
+            raise ValueError("meta must be a v1: ciphertext of at most 32 KB")
+    elif op_type == "page_body":
+        body = payload.get("body")
+        if not isinstance(body, str) or not body.startswith("v1z:") or len(body) > PAGE_MAX_BODY:
+            raise ValueError("body must be a v1z: ciphertext of at most 10 MB")
+        edited_at = datetime.fromisoformat(payload["edited_at"])
+        referenced = payload.get("referenced_uploads")
+        if referenced is not None and not (
+            isinstance(referenced, list) and all(isinstance(name, str) for name in referenced)
+        ):
+            raise ValueError("referenced_uploads must be a list of file names")
+
+    _lock_user_writes(db, user_id)
+    row = db.query(models.Page).filter(models.Page.id == page_id).first()
+    if row is not None and row.user_id != user_id:
+        return {"result": "error", "detail": "id in use"}
+
+    if row is None:
+        if op_type == "page_delete":
+            return {"result": "applied"}  # already gone
+        if op_type == "page_body":
+            return {"result": "not_found"}
+        row = models.Page(
+            id=page_id,
+            user_id=user_id,
+            meta=meta,
+            meta_version=1,
+            meta_writer=client_id,
+            body_version=0,
+            deleted=False,
+            seq=_next_page_seq(db),
+        )
+        page = _page_row(row)
+        db.add(row)
+        db.commit()
+        return {"result": "applied", "page": page}
+
+    if op_type == "page_delete" and row.deleted:
+        return {"result": "applied", "page": _page_row(row)}
+
+    meta_stale = row.meta_writer != client_id
+    body_stale = row.body_writer != client_id
+    if op_type == "page_meta":
+        stale = meta_stale and row.meta_version != payload.get("base_version")
+    elif op_type == "page_body":
+        # Never saved yet: there is nothing to overwrite.
+        stale = body_stale and row.body_version not in (0, payload.get("base_version"))
+    else:
+        stale = (meta_stale and row.meta_version != payload.get("base_meta_version")) or (
+            body_stale and row.body_version not in (0, payload.get("base_body_version"))
+        )
+    if row.deleted or stale:
+        page = _page_row(row)
+        db.rollback()
+        return {"result": "conflict", "page": page}
+
+    if op_type == "page_meta":
+        row.meta = meta
+        row.meta_version += 1
+        row.meta_writer = client_id
+    elif op_type == "page_body":
+        row.body = body
+        row.body_version += 1
+        row.body_writer = client_id
+        row.edited_at = edited_at
+    else:
+        row.meta = ""
+        row.body = None
+        row.deleted = True
+        row.meta_version += 1
+        row.meta_writer = client_id
+    row.seq = _next_page_seq(db)
+    # Read before the commit releases the lock: these versions must be this write's own.
+    page = _page_row(row)
+    db.commit()
+
+    # Files go only once the write is safely stored.
+    if op_type == "page_delete":
+        prune_note_uploads(user_id, page_id, [])
+    elif op_type == "page_body" and referenced is not None:
+        prune_note_uploads(user_id, page_id, referenced)
+    return {"result": "applied", "page": page}
+
+
+def get_page_changes(db: Session, user_id: str, since: int, limit: int) -> dict:
+    """The user's pages and folders changed after `since` (tombstones included), oldest change first.
+
+    Without the content: a device compares body_version with what it holds and fetches the difference.
+    """
+    rows = (
+        db.query(models.Page)
+        .filter(models.Page.user_id == user_id, models.Page.seq > since)
+        .order_by(models.Page.seq)
+        .limit(limit)
+        .all()
+    )
+    return {
+        "pages": [_page_row(row) for row in rows],
+        "next_since": rows[-1].seq if rows else since,
+        "more": len(rows) == limit,
+    }
+
+
+def get_page_body(db: Session, user_id: str, page_id: str) -> dict | None:
+    # One query, so the content and its version always belong together.
+    row = (
+        db.query(models.Page.body, models.Page.body_version)
+        .filter(models.Page.id == page_id, models.Page.user_id == user_id, models.Page.deleted.is_(False))
+        .first()
+    )
+    return None if row is None else {"body": row.body, "body_version": row.body_version}
 
 
 def _owned_tag(db: Session, user_id: str, tag_id: str):
@@ -1253,6 +1393,9 @@ def _apply_sync_op(db: Session, user_id: str, client_id: str, op_type: str, payl
     if op_type == "delete_tag":
         delete_tag(db, user_id, _require_uuid(payload.get("id")))
         return applied
+
+    if op_type in ("page_meta", "page_body", "page_delete"):
+        return _write_page(db, user_id, client_id, op_type, payload)
 
     if op_type == "hisab_put":
         return _write_hisab(db, user_id, client_id, payload, delete=False)

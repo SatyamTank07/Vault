@@ -15,10 +15,12 @@ import {
   Monitor,
   Moon,
   Network,
+  NotebookPen,
   PiggyBank,
   Plus,
   RefreshCw,
-  StickyNote,
+  Search,
+  SquareCheck,
   Sun,
   TrendingUp,
   User,
@@ -53,17 +55,28 @@ import type { HisabTab } from './components/Hisab/context';
 import type { HisabActions } from './components/Hisab/HisabApp';
 import { useDueCount } from './components/Hisab/hooks';
 import { closeHisab, openHisab } from './lib/hisab/store';
+import type { PagesActions } from './components/Pages/PagesApp';
+import { closePages, openPages } from './lib/pages/store';
 
-// Hisab loads on first use, so Notes doesn't pay for it.
+// Hisab and Notes load on first use, so Task doesn't pay for them.
 const HisabApp = lazy(() => import('./components/Hisab/HisabApp'));
+const PagesApp = lazy(() => import('./components/Pages/PagesApp'));
 
 type ViewMode = 'grid' | 'canvas' | 'schedule';
-type AppName = 'notes' | 'hisab';
+/** 'notes' is Task: the name was stored on devices before the Notes app ('pages') existed. */
+type AppName = 'notes' | 'pages' | 'hisab';
 const APP_KEY = 'vault-app';
+const APPS: { value: AppName; label: string; icon: ReactNode; mark: ReactNode }[] = [
+  { value: 'notes', label: 'Task', icon: <SquareCheck size={15} />, mark: <SquareCheck size={18} /> },
+  { value: 'pages', label: 'Notes', icon: <NotebookPen size={15} />, mark: <NotebookPen size={18} /> },
+  { value: 'hisab', label: 'Hisab', icon: <IndianRupee size={15} />, mark: <IndianRupee size={18} /> },
+];
+const SEARCH_KEYS = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘K' : 'Ctrl K';
 
 function readApp(): AppName {
   try {
-    return localStorage.getItem(APP_KEY) === 'hisab' ? 'hisab' : 'notes';
+    const stored = localStorage.getItem(APP_KEY);
+    return APPS.find((app) => app.value === stored)?.value ?? 'notes';
   } catch {
     return 'notes';
   }
@@ -110,6 +123,8 @@ function App({ currentUser, onLogout, onSignInAgain, cryptoKey }: AppProps) {
   const [hisabTab, setHisabTab] = useState<HisabTab>('overview');
   const [appMenuAnchor, setAppMenuAnchor] = useState<HTMLElement | null>(null);
   const hisabActionsRef = useRef<HisabActions>(null);
+  const pagesActionsRef = useRef<PagesActions>(null);
+  const [pageOpen, setPageOpen] = useState(false);
   const [wrongSecret, setWrongSecret] = useState(false);
   const [showCompleted, setShowCompleted] = useState(false);
   const [userMenuAnchor, setUserMenuAnchor] = useState<HTMLElement | null>(null);
@@ -147,6 +162,7 @@ function App({ currentUser, onLogout, onSignInAgain, cryptoKey }: AppProps) {
   const closeTagManager = useCallback(() => setIsTagManagerOpen(false), []);
   const closeUserMenu = useCallback(() => setUserMenuAnchor(null), []);
   const closeAppMenu = useCallback(() => setAppMenuAnchor(null), []);
+  const openTagManager = useCallback(() => setIsTagManagerOpen(true), []);
   const dueCount = useDueCount(currentUser.id, app === 'hisab');
 
   useEffect(() => {
@@ -177,18 +193,28 @@ function App({ currentUser, onLogout, onSignInAgain, cryptoKey }: AppProps) {
     if (app === 'hisab' && !wrongSecret) void openHisab(currentUser.id);
   }, [app, currentUser.id, wrongSecret]);
 
-  // Don't keep decrypted Hisab records in memory once the vault is closed.
-  useEffect(() => () => closeHisab(), []);
+  useEffect(() => {
+    if (app === 'pages' && !wrongSecret) void openPages(currentUser.id);
+  }, [app, currentUser.id, wrongSecret]);
 
-  // Orange accent while Hisab is open (index.css), remembered per device.
+  // Don't keep decrypted Hisab records and pages in memory once the vault is closed.
+  useEffect(
+    () => () => {
+      closeHisab();
+      closePages();
+    },
+    [],
+  );
+
+  // Orange accent while Hisab is open, purple for Notes (index.css); remembered per device.
   useEffect(() => {
     const root = document.documentElement;
-    if (app === 'hisab') root.dataset.app = 'hisab';
-    else delete root.dataset.app;
+    if (app === 'notes') delete root.dataset.app;
+    else root.dataset.app = app;
     try {
       localStorage.setItem(APP_KEY, app);
     } catch {
-      // Private mode: the app just opens on Notes next time.
+      // Private mode: it just opens on Task next time.
     }
     return () => {
       delete root.dataset.app;
@@ -394,6 +420,8 @@ function App({ currentUser, onLogout, onSignInAgain, cryptoKey }: AppProps) {
     });
   };
 
+  const newLabel = { notes: 'New note', pages: 'New page', hisab: 'Add' }[app];
+
   const notesById = useMemo(() => new Map(notes.map((note) => [note.id, note])), [notes]);
 
   const openModal = (
@@ -537,7 +565,7 @@ function App({ currentUser, onLogout, onSignInAgain, cryptoKey }: AppProps) {
 
   return (
     <div className={styles.app}>
-      <header className={styles.hdr}>
+      <header className={`${styles.hdr} ${pageOpen ? styles.pageOpen : ''}`}>
         <div className={`${styles.brand} ${syncStatus.signInRequired || !online || syncStatus.pending > 0 ? styles.brandBusy : ''}`}>
           <button
             type="button"
@@ -550,32 +578,25 @@ function App({ currentUser, onLogout, onSignInAgain, cryptoKey }: AppProps) {
             aria-haspopup="menu"
             aria-expanded={appMenuAnchor !== null}
           >
-            <span className={styles.brandMark}>{app === 'hisab' ? <IndianRupee size={18} /> : <Lock size={18} />}</span>
-            <span className={styles.brandName}>Task</span>
-            {app === 'hisab' && <span className={styles.brandApp}>Hisab</span>}
+            <span className={styles.brandMark}>{APPS.find((other) => other.value === app)?.mark}</span>
+            <span className={styles.brandName}>{APPS.find((other) => other.value === app)?.label}</span>
             <ChevronDown size={14} className={styles.caret} />
           </button>
           <Menu anchor={appMenuAnchor} open={appMenuAnchor !== null} onClose={closeAppMenu} label="Switch app" minWidth={200}>
-            <MenuItem
-              icon={<StickyNote size={15} />}
-              selected={app === 'notes'}
-              onSelect={() => {
-                closeAppMenu();
-                setApp('notes');
-              }}
-            >
-              Notes
-            </MenuItem>
-            <MenuItem
-              icon={<IndianRupee size={15} />}
-              selected={app === 'hisab'}
-              onSelect={() => {
-                closeAppMenu();
-                setApp('hisab');
-              }}
-            >
-              Hisab
-            </MenuItem>
+            {APPS.map((other) => (
+              <MenuItem
+                key={other.value}
+                icon={other.icon}
+                selected={app === other.value}
+                onSelect={() => {
+                  closeAppMenu();
+                  if (other.value !== 'pages') pagesActionsRef.current?.closePage();
+                  setApp(other.value);
+                }}
+              >
+                {other.label}
+              </MenuItem>
+            ))}
           </Menu>
           {syncStatus.signInRequired ? (
             <button
@@ -621,7 +642,7 @@ function App({ currentUser, onLogout, onSignInAgain, cryptoKey }: AppProps) {
             onChange={setHisabTab}
             options={HISAB_TABS.map((tab) => ({ ...tab, title: tab.label, labelClassName: styles.tabLabel }))}
           />
-        ) : (
+        ) : app === 'pages' ? null : (
           <SegmentedControl<ViewMode>
             ariaLabel="Views"
             className={styles.viewSeg}
@@ -656,6 +677,29 @@ function App({ currentUser, onLogout, onSignInAgain, cryptoKey }: AppProps) {
               >
                 <Plus size={16} />
                 <span className={styles.btnLabel}>Add</span>
+              </button>
+            </>
+          ) : app === 'pages' ? (
+            <>
+              <button
+                type="button"
+                className={styles.pageSearch}
+                onClick={() => pagesActionsRef.current?.openSearch()}
+                aria-label="Search all pages"
+              >
+                <Search size={16} />
+                <span>Search all pages</span>
+                <kbd>{SEARCH_KEYS}</kbd>
+              </button>
+              <button
+                type="button"
+                className={`${ui.btn} ${ui.primary} ${styles.hdrBtn} ${styles.hdrNew}`}
+                onClick={(event) => pagesActionsRef.current?.openNewMenu(event.currentTarget)}
+                title="New page"
+                aria-haspopup="menu"
+              >
+                <Plus size={16} />
+                <span className={styles.btnLabel}>New page</span>
               </button>
             </>
           ) : (
@@ -768,6 +812,15 @@ function App({ currentUser, onLogout, onSignInAgain, cryptoKey }: AppProps) {
           <Suspense fallback={null}>
             <HisabApp userId={currentUser.id} tab={hisabTab} onTabChange={setHisabTab} actionsRef={hisabActionsRef} />
           </Suspense>
+        ) : app === 'pages' ? (
+          <Suspense fallback={null}>
+            <PagesApp
+              userId={currentUser.id}
+              actionsRef={pagesActionsRef}
+              onPageOpen={setPageOpen}
+              onManageTags={openTagManager}
+            />
+          </Suspense>
         ) : activeView === 'grid' ? (
           renderGrid()
         ) : activeView === 'canvas' ? (
@@ -796,10 +849,14 @@ function App({ currentUser, onLogout, onSignInAgain, cryptoKey }: AppProps) {
       {!wrongSecret && (
         <button
           type="button"
-          className={styles.fab}
-          onClick={app === 'hisab' ? () => hisabActionsRef.current?.openQuickAdd() : handleNewNote}
-          aria-label={app === 'hisab' ? 'Add' : 'New note'}
-          title={app === 'hisab' ? 'Add' : 'New note'}
+          className={`${styles.fab} ${pageOpen ? styles.pageOpen : ''}`}
+          onClick={(event) => {
+            if (app === 'hisab') hisabActionsRef.current?.openQuickAdd();
+            else if (app === 'pages') pagesActionsRef.current?.openNewMenu(event.currentTarget);
+            else handleNewNote();
+          }}
+          aria-label={newLabel}
+          title={newLabel}
         >
           <Plus size={24} />
         </button>

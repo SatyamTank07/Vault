@@ -94,6 +94,19 @@
   --accent: #fb923c; --accent-hover: #fdba74; --accent-soft: rgba(251, 146, 60, 0.13); --accent-line: rgba(251, 146, 60, 0.38);
 }
 
+/* Notes' accent is purple (data-app="pages"). */
+:root[data-app="pages"] {
+  --accent: #7c3aed; --accent-hover: #6d28d9; --accent-soft: #f5f3ff; --accent-line: #ddd6fe;
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-app="pages"]:not([data-theme="light"]) {
+    --accent: #a78bfa; --accent-hover: #c4b5fd; --accent-soft: rgba(167, 139, 250, 0.14); --accent-line: rgba(167, 139, 250, 0.38);
+  }
+}
+:root[data-app="pages"][data-theme="dark"] {
+  --accent: #a78bfa; --accent-hover: #c4b5fd; --accent-soft: rgba(167, 139, 250, 0.14); --accent-line: rgba(167, 139, 250, 0.38);
+}
+
 @media (max-width: 700px) {
   :root { --gutter: 16px; --hdr-h: 56px; }
 }

@@ -113,11 +113,12 @@ export function isProtectedUploadUrl(url: string): boolean {
 /**
  * Filenames in this note's upload folder that the plaintext content still uses. The server
  * only sees ciphertext, so it relies on this list to delete images removed from the note.
+ * Works on JSON too, where the quote after a filename is escaped (\").
  */
 export function referencedUploads(content: string | null | undefined, noteId: string): string[] {
   if (!content) return [];
   const names = new Set<string>();
-  for (const [, folder, filename] of content.matchAll(/\/uploads\/([^/"'?#\s<>]+)\/([^/"'?#\s<>]+)/g)) {
+  for (const [, folder, filename] of content.matchAll(/\/uploads\/([^/"'?#\s<>\\]+)\/([^/"'?#\s<>\\]+)/g)) {
     if (folder === noteId) names.add(filename);
   }
   return [...names];
