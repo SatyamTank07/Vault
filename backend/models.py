@@ -16,7 +16,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
 )
-from sqlalchemy.orm import relationship
+from sqlalchemy.orm import deferred, relationship
 from sqlalchemy.sql import func
 
 from database import Base
@@ -192,3 +192,37 @@ class HisabRecord(Base):
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
     __table_args__ = (Index("ix_hisab_records_user_seq", "user_id", "seq"),)
+
+
+# Orders every write to `pages`, the way HISAB_RECORD_SEQ does for Hisab.
+PAGES_SEQ = Sequence("pages_seq", metadata=Base.metadata)
+
+
+class Page(Base):
+    """A page or folder of the Notes section (`notes` is the Task app's table).
+
+    Both parts are encrypted by the client, so the server can't tell a page from a folder. They are
+    versioned separately: renaming a page doesn't conflict with, or resend, its content.
+    """
+
+    __tablename__ = "pages"
+
+    id = Column(String, primary_key=True)
+    user_id = Column(String, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    # 'v1:...' of the title, folder, tags and so on; '' once deleted.
+    meta = Column(Text, nullable=False, default="")
+    meta_version = Column(Integer, nullable=False, default=1)
+    # Sync client id of the device behind the latest write to each part.
+    meta_writer = Column(String, nullable=True)
+    # 'v1z:...' (compressed, then encrypted) content; NULL until first saved and once deleted.
+    # Deferred: lists and version checks shouldn't load megabytes they don't use.
+    body = deferred(Column(Text, nullable=True))
+    body_version = Column(Integer, nullable=False, default=0, server_default="0")
+    body_writer = Column(String, nullable=True)
+    # When the content last changed, by the clock of the device that changed it.
+    edited_at = Column(DateTime(timezone=True), nullable=True)
+    deleted = Column(Boolean, nullable=False, default=False, server_default="false")
+    seq = Column(BigInteger, nullable=False)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+    __table_args__ = (Index("ix_pages_user_seq", "user_id", "seq"),)

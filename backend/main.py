@@ -601,3 +601,24 @@ def create_feedback(
 ):
     return crud.create_feedback(db=db, user_id=current_user.id, feedback=feedback)
 
+
+@app.get("/api/pages/changes", response_model=schemas.PageChangesResponse)
+def get_page_changes(
+    since: int = Query(0, ge=0),
+    limit: int = Query(500, ge=1, le=500),
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    return crud.get_page_changes(db, current_user.id, since, limit)
+
+
+@app.get("/api/pages/{page_id}/body", response_model=schemas.PageBodyResponse)
+def get_page_body(
+    page_id: str,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    body = crud.get_page_body(db, current_user.id, page_id)
+    if body is None:
+        raise HTTPException(status_code=404, detail="Page not found.")
+    return body

@@ -2175,9 +2175,10 @@ export async function seedVerifier(seed: Uint8Array): Promise<string> {
 
 function arrayBufferToBase64(buffer: ArrayBuffer): string {
   const bytes = new Uint8Array(buffer);
+  // In chunks: byte by byte is slow for a page of several MB.
   let binary = '';
-  for (let i = 0; i < bytes.byteLength; i++) {
-    binary += String.fromCharCode(bytes[i]);
+  for (let i = 0; i < bytes.byteLength; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   }
   return window.btoa(binary);
 }
@@ -2277,6 +2278,35 @@ export async function decryptNote(note: any, key: CryptoKey): Promise<{ note: an
 }
 
 let activeVaultKey: CryptoKey | null = null;
+
+const COMPRESSED_PREFIX = 'v1z:';
+
+async function pipeBytes(bytes: Uint8Array<ArrayBuffer>, transform: CompressionStream | DecompressionStream) {
+  return new Response(new Blob([bytes]).stream().pipeThrough(transform)).arrayBuffer();
+}
+
+/** Compress, then encrypt: for the content of Notes pages, which is large and repetitive. */
+export async function encryptCompressed(text: string, key: CryptoKey): Promise<string> {
+  const packed = await pipeBytes(new TextEncoder().encode(text), new CompressionStream('gzip'));
+  const iv = window.crypto.getRandomValues(new Uint8Array(12));
+  const ciphertext = new Uint8Array(await window.crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, packed));
+  const combined = new Uint8Array(iv.length + ciphertext.length);
+  combined.set(iv, 0);
+  combined.set(ciphertext, iv.length);
+  return COMPRESSED_PREFIX + arrayBufferToBase64(combined.buffer);
+}
+
+/** Unlike decryptText, never passes anything through: text without the prefix is an error. */
+export async function decryptCompressed(sealed: string, key: CryptoKey): Promise<string> {
+  if (!sealed.startsWith(COMPRESSED_PREFIX)) throw new Error('Not compressed ciphertext');
+  const combined = new Uint8Array(base64ToArrayBuffer(sealed.slice(COMPRESSED_PREFIX.length)));
+  const packed = await window.crypto.subtle.decrypt(
+    { name: 'AES-GCM', iv: combined.slice(0, 12) },
+    key,
+    combined.slice(12),
+  );
+  return new TextDecoder().decode(await pipeBytes(new Uint8Array(packed), new DecompressionStream('gzip')));
+}
 
 export function setActiveVaultKey(key: CryptoKey | null): void {
   activeVaultKey = key;

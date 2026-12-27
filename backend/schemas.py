@@ -259,6 +259,33 @@ class HisabChangesResponse(BaseModel):
     more: bool
 
 
+class PageOut(BaseModel):
+    """A page or folder without its content, which GET /api/pages/{id}/body returns."""
+
+    id: str
+    # Encrypted JSON ('v1:...'), or '' once deleted.
+    meta: str
+    meta_version: int
+    # 0 until the page's content is first saved.
+    body_version: int
+    edited_at: Optional[datetime] = None
+    deleted: bool
+    seq: int
+
+
+class PageChangesResponse(BaseModel):
+    pages: list[PageOut]
+    # Pass as `since` on the next call.
+    next_since: int
+    # True when there may be more.
+    more: bool
+
+
+class PageBodyResponse(BaseModel):
+    body: Optional[str] = None
+    body_version: int
+
+
 class SyncOpResult(BaseModel):
     op_id: str
     # applied | conflict | not_found | error
@@ -268,6 +295,8 @@ class SyncOpResult(BaseModel):
     note: Optional[NoteResponse] = None
     # For Hisab conflicts: the record as the server has it.
     record: Optional[HisabRecordOut] = None
+    # For page operations, applied or in conflict: the page as the server has it now.
+    page: Optional[PageOut] = None
 
 
 class SyncPushResponse(BaseModel):

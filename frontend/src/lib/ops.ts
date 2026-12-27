@@ -30,7 +30,14 @@ export type OpType =
   | 'delete_upload'
   // Hisab records ({id, kind, data, base_version}); lib/hisab/store.ts applies these, not applyOp.
   | 'hisab_put'
-  | 'hisab_delete';
+  | 'hisab_delete'
+  // Pages and folders of the Notes section; lib/pages/store.ts applies these, not applyOp.
+  // page_meta: {id, meta, base_version}
+  // page_body: {id, base_version, edited_at, referenced_uploads}; the body is added when it's sent
+  // page_delete: {id, base_meta_version, base_body_version}
+  | 'page_meta'
+  | 'page_body'
+  | 'page_delete';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type OpPayload = Record<string, any>;
@@ -43,6 +50,18 @@ export interface QueuedOp {
   payload: OpPayload;
   /** When the change was made on this device (ISO). Used as the local updated_at. */
   created_at: string;
+  /** Kept on this device, never sent. Only page ops use it. */
+  local?: PageOpNotes;
+}
+
+/** What a page op needs to settle a conflict later. */
+export interface PageOpNotes {
+  /** page_meta: the fields this change set, or null for a new page (all of them). */
+  fields?: string[] | null;
+  /** page_body: which saved body (LocalPageBody.rev) this op stands for. */
+  rev?: string;
+  /** page_body: the page's encrypted details then, to bring it back if it was deleted elsewhere. */
+  meta?: string;
 }
 
 /** Fields of NoteUpdate (backend/schemas.py) an update_note may change. */
@@ -368,6 +387,21 @@ export function applyOp(view: Snapshot, op: QueuedOp): void {
 }
 
 /**
+ * Where a new change could be folded in: the newest queued op, or for a page's details its own
+ * queued op further back (the content and images queued since don't depend on it).
+ */
+export function mergeTarget(queue: QueuedOp[], next: QueuedOp): number {
+  if (next.type !== 'page_meta') return queue.length - 1;
+  for (let i = queue.length - 1; i >= 0; i--) {
+    const op = queue[i];
+    if (op.payload.id !== next.payload.id) continue;
+    if (op.type === 'page_meta') return i;
+    if (op.type === 'page_delete') return -1;
+  }
+  return -1;
+}
+
+/**
  * Fold a new change into the newest queued one when the result is the same, so a burst of edits
  * (typing, dragging) becomes one op. Returns the merged op, or null when they must stay separate.
  */
@@ -396,6 +430,18 @@ export function coalesce(last: QueuedOp, next: QueuedOp): QueuedOp | null {
     // A fresh op id, so a push the server already applied under the old id can't swallow this edit.
     // The queue slot (seq) and the version this device started from stay.
     return { ...last, op_id: next.op_id, created_at: next.created_at, payload: { ...next.payload, base_version: last.payload.base_version } };
+  }
+  if (last.type === 'page_meta' && next.type === 'page_meta') {
+    // As for hisab_put. Both changes' fields are remembered, for a conflict to re-apply.
+    const before = last.local?.fields;
+    const after = next.local?.fields;
+    return {
+      ...last,
+      op_id: next.op_id,
+      created_at: next.created_at,
+      payload: { ...next.payload, base_version: last.payload.base_version },
+      local: { fields: before && after ? [...new Set([...before, ...after])] : null },
+    };
   }
   return null;
 }
