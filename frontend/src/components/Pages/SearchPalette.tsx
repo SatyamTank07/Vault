@@ -104,7 +104,7 @@ export function SearchPalette({ text, recent, onNewDoc, onClose }: SearchPalette
         </div>
         <div className={p.paletteList} id="page-results" role="listbox" ref={listRef}>
           {!name && hits.length > 0 && <div className={p.paletteLabel}>Recent</div>}
-          {hits.map(({ page, line }, i) => (
+          {hits.map(({ page, line, where }, i) => (
             <button
               key={page.id}
               type="button"
@@ -119,6 +119,7 @@ export function SearchPalette({ text, recent, onNewDoc, onClose }: SearchPalette
                 <b>{line === null ? <Marked text={titleOf(page)} words={words} /> : titleOf(page)}</b>
                 {line !== null && (
                   <small>
+                    {where && `${where}: `}
                     <Marked text={line} words={words} />
                   </small>
                 )}

@@ -3,10 +3,10 @@ import { getRecentPages, putRecentPages } from '../../lib/localDb';
 import type { Folder, Page, PagesState } from '../../lib/pages/store';
 import type { PageType } from '../../lib/pages/types';
 
-/** Types a new page can have. Sheets come later; their pages already sync. */
-export const NEW_PAGE_TYPES: PageType[] = ['doc', 'drawing'];
+/** Types a new page can have. */
+export const NEW_PAGE_TYPES: PageType[] = ['doc', 'drawing', 'sheet'];
 
-export type ExportFormat = 'md' | 'excalidraw' | 'png' | 'svg';
+export type ExportFormat = 'md' | 'excalidraw' | 'png' | 'svg' | 'xlsx' | 'csv';
 
 /** The files each type of page can be exported as. */
 export const EXPORTS: Record<PageType, { format: ExportFormat; label: string; hint: string }[]> = {
@@ -16,7 +16,10 @@ export const EXPORTS: Record<PageType, { format: ExportFormat; label: string; hi
     { format: 'svg', label: 'Sharp picture (.svg)', hint: 'Stays sharp at any size' },
     { format: 'excalidraw', label: 'Excalidraw file', hint: 'Can be edited and imported again' },
   ],
-  sheet: [],
+  sheet: [
+    { format: 'xlsx', label: 'Excel file (.xlsx)', hint: 'All sheets, with formulas' },
+    { format: 'csv', label: 'CSV file', hint: 'The open sheet, values only' },
+  ],
 };
 
 /** The content on screen, for a page that is open. */

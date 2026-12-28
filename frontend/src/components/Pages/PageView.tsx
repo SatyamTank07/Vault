@@ -5,6 +5,7 @@ import { getPages, restorePage, subscribePages, type Page } from '../../lib/page
 import type { PageType } from '../../lib/pages/types';
 import ui from '../ui/ui.module.css';
 import { ConflictBanner } from './ConflictBanner';
+import { EditorBoundary } from './EditorBoundary';
 import { DocPage } from './editors/DocPage';
 import type { EditorPageProps } from './editors/types';
 import p from './pages.module.css';
@@ -28,6 +29,7 @@ type EditorComponent = ComponentType<EditorPageProps>;
 /** Editors that are large, so they are only loaded for a page that needs them. */
 const EDITORS: Partial<Record<PageType, () => Promise<{ default: EditorComponent }>>> = {
   drawing: () => import('./editors/DrawingPage'),
+  sheet: () => import('./editors/SheetPage'),
 };
 
 type LoadedEditor = { status: 'loading' | 'failed' | 'none' } | { status: 'ready'; component: EditorComponent };
@@ -173,9 +175,11 @@ export function PageView({ page, focusTitle, sidebarOpen, onToggleSidebar, onBac
     const readOnly = page.trashed_at !== null;
     return (
       <div className={p.pageView}>
-        {createElement(editor.component, {
-          page, session, content, readOnly, focusTitle, sidebarOpen, onToggleSidebar, onBack, onFolder, notice,
-        })}
+        <EditorBoundary onClose={onBack}>
+          {createElement(editor.component, {
+            page, session, content, readOnly, focusTitle, sidebarOpen, onToggleSidebar, onBack, onFolder, notice,
+          })}
+        </EditorBoundary>
       </div>
     );
   }

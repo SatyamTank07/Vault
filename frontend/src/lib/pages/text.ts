@@ -1,14 +1,17 @@
 import { plainText } from '../noteText';
 import { drawingBlocks } from './drawing';
+import { sheetBlocks, type SheetCell } from './sheet';
 import type { Page } from './store';
 import type { PageBody } from './types';
 
 /** Readable text out of a page's content, for search and for the previews on Home. */
 
 export interface Block {
-  kind: 'heading' | 'text' | 'item' | 'check' | 'quote' | 'code' | 'row';
+  kind: 'heading' | 'text' | 'item' | 'check' | 'quote' | 'code' | 'row' | 'cells';
   text: string;
   done?: boolean;
+  /** A row of a sheet; `text` is empty then. */
+  cells?: SheetCell[];
 }
 
 const BLOCK_TAGS = new Set(['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'li', 'pre', 'tr', 'blockquote', 'ul', 'ol', 'div', 'table', 'hr']);
@@ -63,6 +66,7 @@ export function htmlBlocks(html: string): Block[] {
 
 export function bodyBlocks(body: PageBody): Block[] {
   if (body.type === 'drawing') return drawingBlocks(body.content);
+  if (body.type === 'sheet') return sheetBlocks(body.content);
   return body.type === 'doc' && typeof body.content === 'string' ? htmlBlocks(body.content) : [];
 }
 
@@ -70,6 +74,8 @@ export interface SearchHit {
   page: Page;
   /** The line the words were found in, or null when only the title matched. */
   line: string | null;
+  /** The cell it was found in: "Cell A2", or "Packing, cell A2". */
+  where?: string;
 }
 
 const LINE_LENGTH = 90;
@@ -96,18 +102,20 @@ export function searchPages(pages: Page[], blocksOf: (id: string) => Block[], qu
       hits.push({ page, line: null, inTitle: true });
       continue;
     }
-    const lines = blocksOf(page.id).map((block) => block.text);
-    const lower = lines.map((line) => line.toLowerCase());
+    const lines = blocksOf(page.id).flatMap((block): { text: string; at?: string; sheet?: string }[] => block.cells ?? [block]);
+    const lower = lines.map((line) => line.text.toLowerCase());
     if (!missing.every((word) => lower.some((line) => line.includes(word)))) continue;
     // The line with the most of the words says the most.
     const score = (line: string) => words.filter((word) => line.includes(word)).length;
     const best = lower.reduce((top, line, i) => (score(line) > score(lower[top]) ? i : top), 0);
     const at = Math.min(...words.map((word) => lower[best].indexOf(word)).filter((index) => index >= 0));
-    hits.push({ page, line: around(lines[best], at), inTitle: false });
+    const { text, at: cell, sheet } = lines[best];
+    const where = cell && (sheet ? `${sheet}, cell ${cell}` : `Cell ${cell}`);
+    hits.push({ page, line: around(text, at), ...(where ? { where } : {}), inTitle: false });
   }
   return hits
     .sort((a, b) => Number(b.inTitle) - Number(a.inTitle) || b.page.edited_at.localeCompare(a.page.edited_at))
-    .map(({ page, line }) => ({ page, line }));
+    .map(({ page, line, where }) => ({ page, line, ...(where ? { where } : {}) }));
 }
 
 /** Split text into parts that match the words and parts that don't, for highlighting. */
