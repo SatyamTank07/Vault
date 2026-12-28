@@ -1,3 +1,4 @@
+import { referencedUploads } from '../api';
 import { decryptCompressed, encryptCompressed, getActiveVaultKey } from '../crypto';
 import type { HeldBody } from '../localDb';
 import { addPage, copyImageTo, readPageContent, savePageContent } from '../replica';
@@ -60,16 +61,22 @@ export async function saveBody(
   return { held: { rev, version: held.version }, size: sealed.length };
 }
 
-/** Make a doc that already has content. Throws PageTooLargeError without creating anything. */
-export async function createDoc(details: Partial<PageMeta>, html: string): Promise<string> {
+/**
+ * Make a page that already has content. Throws PageTooLargeError without creating anything.
+ * `id` is given when its images were stored first.
+ */
+export async function createFilledPage(
+  details: Partial<PageMeta>,
+  content: Omit<PageBody, 'v'>,
+  id: string = crypto.randomUUID(),
+): Promise<string> {
   const key = getActiveVaultKey();
   if (!key) throw new Error('Vault is locked.');
-  const id = crypto.randomUUID();
-  const meta = newPageMeta('doc', details);
-  const content: PageBody = { v: 1, type: 'doc', content: html };
-  const [sealedMeta, body] = await Promise.all([sealMeta(meta, key), encryptCompressed(JSON.stringify(content), key)]);
+  const plain = JSON.stringify({ v: 1, ...content } satisfies PageBody);
+  const meta = newPageMeta(content.type, details);
+  const [sealedMeta, body] = await Promise.all([sealMeta(meta, key), encryptCompressed(plain, key)]);
   if (body.length > PAGE_MAX_BODY) throw new PageTooLargeError(body.length);
-  await addPage({ id, meta: sealedMeta, body, uploads: [] });
+  await addPage({ id, meta: sealedMeta, body, uploads: referencedUploads(plain, id) });
   await pagesSettled();
   return id;
 }

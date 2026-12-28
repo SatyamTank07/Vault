@@ -14,6 +14,19 @@ const SAVE_AFTER_MS = 1500;
 const SAVE_AT_LEAST_MS = 10_000;
 const RETRY_MS = 15_000;
 
+/** How an editor hands over what is on screen. */
+export interface EditorContent {
+  /** The content now. */
+  read: () => unknown;
+  /**
+   * Resolves once the content is complete, when parts of it are stored apart (a drawing's images).
+   * With this, `read` has to go on working after the editor is gone.
+   */
+  ready?: () => Promise<void>;
+  /** A small picture of the content, for its card. */
+  thumb?: (content: unknown) => Promise<string | undefined>;
+}
+
 export interface SessionState {
   /** 'too-large' and 'failed': the latest changes exist only on screen. */
   save: 'saved' | 'unsaved' | 'saving' | 'too-large' | 'failed';
@@ -26,8 +39,8 @@ export class PageSession {
   private readonly type: PageType;
   private held: HeldBody;
   private meta: PageMeta;
-  /** The content on screen; until the editor is there, what was loaded. */
-  private read: () => unknown;
+  /** The editor on screen; until it is there, what was loaded. */
+  private editor: EditorContent;
   /**
    * Every image the page has held while open. Until it's closed they are all kept on the server,
    * so pressing Undo can bring back an image that was already saved as removed.
@@ -48,7 +61,7 @@ export class PageSession {
     this.meta = meta;
     this.held = opened.held;
     const content = opened.body?.content;
-    this.read = () => content;
+    this.editor = { read: () => content };
     this.images = new Set(this.imagesIn(content));
     this.state = { save: 'saved', large: opened.size > PAGE_WARN_BODY };
   }
@@ -79,9 +92,9 @@ export class PageSession {
     return referencedUploads(typeof content === 'string' ? content : JSON.stringify(content), this.id);
   }
 
-  /** The editor is on screen: `read` returns its content. */
-  attach(read: () => unknown) {
-    this.read = read;
+  /** The editor is on screen. */
+  attach(editor: EditorContent) {
+    this.editor = editor;
   }
 
   get dirty(): boolean {
@@ -114,11 +127,13 @@ export class PageSession {
   close(): Promise<void> {
     this.closed = true;
     if (this.timer) clearTimeout(this.timer);
-    // Read now: the editor is about to go away.
-    const content = this.read();
-    this.read = () => content;
+    if (!this.editor.ready) {
+      // Read now: the editor is about to go away.
+      const content = this.editor.read();
+      this.editor = { ...this.editor, read: () => content };
+    }
     this.saving = this.saving.then(() => {
-      const removed = this.images.size > this.imagesIn(content).length;
+      const removed = this.images.size > this.imagesIn(this.editor.read()).length;
       const exists = getPages().pages.has(this.id);
       return this.dirty || (removed && exists) ? this.save(true) : undefined;
     });
@@ -126,17 +141,19 @@ export class PageSession {
   }
 
   private async save(last: boolean): Promise<void> {
-    const edits = this.edits;
-    const content = this.read();
-    const used = this.imagesIn(content);
-    used.forEach((name) => this.images.add(name));
     // The page may be gone (deleted on another device); its last known details bring it back.
     const page = getPages().pages.get(this.id);
     if (page) this.meta = metaOf(page);
     this.unsavedSince = null;
     if (this.state.save !== 'too-large') this.setState({ save: 'saving' });
-    const body: PageBody = { v: 1, type: this.type, content };
     try {
+      await this.editor.ready?.();
+      const edits = this.edits;
+      const content = this.editor.read();
+      const used = this.imagesIn(content);
+      used.forEach((name) => this.images.add(name));
+      const thumb = await this.makeThumb(content);
+      const body: PageBody = { v: 1, type: this.type, content, ...(thumb ? { thumb } : {}) };
       const saved = await saveBody(this.id, this.meta, body, this.held, last ? used : [...this.images]);
       this.held = saved.held;
       this.savedEdits = edits;
@@ -152,6 +169,16 @@ export class PageSession {
     }
   }
 
+  private async makeThumb(content: unknown): Promise<string | undefined> {
+    try {
+      return await this.editor.thumb?.(content);
+    } catch (error) {
+      // The card shows an icon instead; the content is what matters.
+      console.error('A preview could not be made:', error);
+      return undefined;
+    }
+  }
+
   /**
    * If the stored content was changed by another device or tab, returns it for the editor to show.
    * With unsaved changes here nothing is taken over: saving them makes it a conflict, which keeps both.
@@ -163,7 +190,7 @@ export class PageSession {
     const edits = this.edits;
     const opened = await loadBody(this.id);
     if (!opened || opened.held.rev === this.held.rev || this.dirty || this.edits !== edits || this.closed) return null;
-    const before = JSON.stringify(this.read());
+    const before = JSON.stringify(this.editor.read());
     this.held = opened.held;
     const content = opened.body?.content;
     this.imagesIn(content).forEach((name) => this.images.add(name));

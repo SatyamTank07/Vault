@@ -12,7 +12,9 @@ import {
   type Folder,
   type Page,
 } from '../../lib/pages/store';
+import type { ExportedFile } from '../../lib/pages/convert/files';
 import { startTextIndex, useTextIndex } from '../../lib/pages/textIndex';
+import type { PageMeta, PageType } from '../../lib/pages/types';
 import { PAGE_CONFLICT_EVENT, type PageConflict } from '../../lib/replica';
 import { ConfirmModal } from '../ConfirmModal/ConfirmModal';
 import { Toast } from '../ui/Toast';
@@ -32,6 +34,8 @@ import {
   useOpenPage,
   useRecentPages,
   type Confirmation,
+  type ExportFormat,
+  type GetContent,
   type PagesContextValue,
   type Place,
 } from './view';
@@ -58,6 +62,20 @@ interface Notice {
 
 const ALL: Place = { kind: 'all' };
 
+/** Make a page from a file. Throws an Error whose message can be shown to the user. */
+async function importFile(file: File, details: Partial<PageMeta>): Promise<string> {
+  // iPhones can't pick files of a type they don't know when a list is given, so all can be picked.
+  if (/\.(excalidraw|excalidraw\.json)$/i.test(file.name)) {
+    const { importDrawing } = await import('../../lib/pages/convert/drawing');
+    return importDrawing(file, details);
+  }
+  if (/\.(md|markdown|txt)$/i.test(file.name)) {
+    const { importMarkdown } = await import('../../lib/pages/convert/files');
+    return importMarkdown(file, details);
+  }
+  throw new Error(`“${file.name}” can’t be imported. Notes takes Markdown (.md) and Excalidraw (.excalidraw) files.`);
+}
+
 /** Notes, the app for longer pages inside Vault. App.tsx owns the header (search, New page). */
 export default function PagesApp({ userId, actionsRef, onPageOpen, onManageTags }: PagesAppProps) {
   const state = usePages();
@@ -67,7 +85,8 @@ export default function PagesApp({ userId, actionsRef, onPageOpen, onManageTags 
   const [place, setPlace] = useState<Place>(ALL);
   const [tagId, setTagId] = useState<string | null>(null);
   const [newId, setNewId] = useState<string | null>(null);
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  /** Docs start with the folders beside them; a canvas starts with the full width. */
+  const [sidebarFor, setSidebarFor] = useState({ doc: true, canvas: false });
   const [searching, setSearching] = useState(false);
   const [newAnchor, setNewAnchor] = useState<HTMLElement | null>(null);
   const [comparing, setComparing] = useState<string | null>(null);
@@ -88,6 +107,8 @@ export default function PagesApp({ userId, actionsRef, onPageOpen, onManageTags 
   const openPage = useCallback(
     (id: string) => {
       open(id);
+      // Only the first time does a new page start with its title.
+      setNewId(null);
       remember(id);
     },
     [open, remember],
@@ -142,16 +163,21 @@ export default function PagesApp({ userId, actionsRef, onPageOpen, onManageTags 
       notify(what);
     };
 
-    const exportPage = async (page: Page, onScreen?: string) => {
-      let html = onScreen;
-      if (html === undefined && page.content === 'empty') html = '';
-      if (html === undefined) {
+    const exportPage = async (page: Page, format: ExportFormat, getContent?: GetContent) => {
+      let content = await getContent?.();
+      if (!getContent && page.content !== 'empty') {
         const opened = await loadBody(page.id);
         if (!opened) return notify('This page hasn’t reached this device yet, so it can’t be exported.');
-        html = String(opened.body?.content ?? '');
+        content = opened.body?.content;
       }
       const { exportDoc, saveFile } = await import('../../lib/pages/convert/files');
-      const file = await exportDoc(page.id, page.title, html);
+      let file: ExportedFile;
+      if (format === 'md') {
+        file = await exportDoc(page.id, page.title, typeof content === 'string' ? content : '');
+      } else {
+        const { exportDrawingFile } = await import('../../lib/pages/convert/drawing');
+        file = await exportDrawingFile(page.title, content, format);
+      }
       saveFile(file);
       if (file.missing > 0) {
         notify(`Exported without ${file.missing === 1 ? '1 image' : `${file.missing} images`} that couldn’t be read.`);
@@ -171,8 +197,8 @@ export default function PagesApp({ userId, actionsRef, onPageOpen, onManageTags 
           .then((id) => (openId ? openPage(id) : notify(`Copied “${titleOf(page)}”.`)))
           .catch(failed('This page couldn’t be copied. Try again when you’re online.'));
       },
-      exportPage: (page, html) => {
-        exportPage(page, html).catch(failed('This page couldn’t be exported.'));
+      exportPage: (page, format, getContent) => {
+        exportPage(page, format, getContent).catch(failed('This page couldn’t be exported.'));
       },
       trash: (page) => {
         if (page.id === openId) closePage();
@@ -197,6 +223,8 @@ export default function PagesApp({ userId, actionsRef, onPageOpen, onManageTags 
   if (!ready) return <div className={ui.empty}>Opening Notes…</div>;
 
   const openedPage = openId ? state.pages.get(openId) : undefined;
+  const kind = openedPage && openedPage.type !== 'doc' ? 'canvas' : 'doc';
+  const sidebarOpen = sidebarFor[kind];
   // Deleting a folder leaves its view.
   const shown = place.kind === 'folder' && !state.folders.has(place.id) ? ALL : place;
   /** New pages go into the folder on screen. */
@@ -209,11 +237,11 @@ export default function PagesApp({ userId, actionsRef, onPageOpen, onManageTags 
     setPlace(next);
   };
 
-  const newDoc = (title = '') => {
-    createPage('doc', { title, folder_id: folderId })
+  const newPage = (type: PageType, title = '') => {
+    createPage(type, { title, folder_id: folderId })
       .then((id) => {
-        setNewId(id);
         openPage(id);
+        setNewId(id);
       })
       .catch((error) => {
         console.error('A page could not be made:', error);
@@ -225,8 +253,7 @@ export default function PagesApp({ userId, actionsRef, onPageOpen, onManageTags 
     const made: string[] = [];
     for (const file of files) {
       try {
-        const { importMarkdown } = await import('../../lib/pages/convert/files');
-        made.push(await importMarkdown(file, { folder_id: folderId }));
+        made.push(await importFile(file, { folder_id: folderId }));
       } catch (error) {
         console.error('Import failed:', error);
         notify(error instanceof Error ? error.message : `“${file.name}” couldn’t be imported.`);
@@ -272,7 +299,7 @@ export default function PagesApp({ userId, actionsRef, onPageOpen, onManageTags 
               page={openedPage}
               focusTitle={newId === openedPage.id}
               sidebarOpen={sidebarOpen}
-              onToggleSidebar={() => setSidebarOpen(!sidebarOpen)}
+              onToggleSidebar={() => setSidebarFor({ ...sidebarFor, [kind]: !sidebarOpen })}
               onBack={closePage}
               onFolder={() => go(folderId ? { kind: 'folder', id: folderId } : ALL)}
             />
@@ -292,19 +319,18 @@ export default function PagesApp({ userId, actionsRef, onPageOpen, onManageTags 
         </div>
       </div>
 
-      {searching && <SearchPalette text={text} recent={recent.ids} onNewDoc={newDoc} onClose={closeSearch} />}
+      {searching && <SearchPalette text={text} recent={recent.ids} onNewDoc={(title) => newPage('doc', title)} onClose={closeSearch} />}
       {newAnchor && (
         <NewPageMenu
           anchor={newAnchor}
           onClose={closeNew}
-          onNewDoc={() => newDoc()}
+          onNew={newPage}
           onImport={() => fileRef.current?.click()}
         />
       )}
       <input
         ref={fileRef}
         type="file"
-        accept=".md,.markdown,.txt,text/markdown,text/plain"
         multiple
         hidden
         onChange={(event) => {

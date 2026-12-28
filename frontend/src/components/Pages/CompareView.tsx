@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { loadBody } from '../../lib/pages/body';
@@ -9,7 +9,9 @@ import ui from '../ui/ui.module.css';
 import p from './pages.module.css';
 import { titleOf, usePagesContext } from './view';
 
-type Content = { status: 'loading' | 'missing' } | { status: 'ready'; html: string };
+type Content = { status: 'loading' | 'missing' } | { status: 'ready'; content: unknown };
+
+const DrawingPicture = lazy(() => import('./editors/DrawingPicture'));
 
 function Version({ page, label, onKeep }: { page: Page; label: string; onKeep: () => void }) {
   const [content, setContent] = useState<Content>({ status: page.content === 'empty' ? 'missing' : 'loading' });
@@ -18,8 +20,7 @@ function Version({ page, label, onKeep }: { page: Page; label: string; onKeep: (
     let current = true;
     loadBody(page.id)
       .then((opened) => {
-        const html = opened?.body?.content;
-        if (current) setContent(typeof html === 'string' ? { status: 'ready', html } : { status: 'missing' });
+        if (current) setContent(opened?.body ? { status: 'ready', content: opened.body.content } : { status: 'missing' });
       })
       .catch((error) => {
         console.error('A version could not be read:', error);
@@ -42,8 +43,12 @@ function Version({ page, label, onKeep }: { page: Page; label: string; onKeep: (
         </button>
       </header>
       <div className={p.versionBody}>
-        {content.status === 'ready' ? (
-          <TipTapEditor content={content.html} noteId={page.id} readOnly page={READ_ONLY} />
+        {content.status === 'ready' && page.type === 'drawing' ? (
+          <Suspense fallback={<p className={p.pvNote}>Opening…</p>}>
+            <DrawingPicture content={content.content} />
+          </Suspense>
+        ) : content.status === 'ready' ? (
+          <TipTapEditor content={typeof content.content === 'string' ? content.content : ''} noteId={page.id} readOnly page={READ_ONLY} />
         ) : (
           <p className={p.pvNote}>{content.status === 'loading' ? 'Opening…' : 'This version isn’t on this device yet.'}</p>
         )}

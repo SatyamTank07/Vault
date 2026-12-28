@@ -165,7 +165,7 @@ lib/pages/
   body.ts             load, save and size-check one page's body
   merge.ts            field-level meta merge, conflicted copies
   text.ts             searchable text and previews from each body type
-  convert/            markdown.ts, excalidraw.ts, xlsx.ts, csv.ts
+  convert/            markdown.ts, drawing.ts, xlsx.ts, csv.ts
 lib/replica.ts        shared outbox and sync(): push → notes snapshot → Hisab → pages → page bodies
 lib/localDb.ts        IndexedDB version 5 → 6
 ```
@@ -235,7 +235,7 @@ Only a device can read `trashed_at`, so a device does the cleaning. When Notes o
 
 ### 7.2 Drawing
 - `@excalidraw/excalidraw` with the `theme` prop following Vault.
-- Its own open and save-to-file actions are hidden, since Vault's page menu has them. Web embeds and the online shape library are turned off, so drawings never contact another site.
+- Its own open and save-to-file actions are hidden, since Vault's page menu has them. Web embeds, the online shape library and Mermaid (text to diagram, about 2 MB more) are turned off, so drawings never contact another site. A web page in an imported or pasted drawing becomes a box with its link.
 - **Fonts are served by Vault.** By default Excalidraw loads them from a CDN, which breaks offline use. The build copies them and sets `EXCALIDRAW_ASSET_PATH`. The Xiaolai font (12 of 13 MB, Chinese characters) is left out, so Chinese text uses the device's font.
 - Pasted images are encrypted and queued with `queueImageUpload`.
 - On phones a drawing opens with the Hand tool.

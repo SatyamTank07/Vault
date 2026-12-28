@@ -3,8 +3,24 @@ import { getRecentPages, putRecentPages } from '../../lib/localDb';
 import type { Folder, Page, PagesState } from '../../lib/pages/store';
 import type { PageType } from '../../lib/pages/types';
 
-/** Types a new page can have. Drawings and sheets come later; their pages already sync. */
-export const NEW_PAGE_TYPES: PageType[] = ['doc'];
+/** Types a new page can have. Sheets come later; their pages already sync. */
+export const NEW_PAGE_TYPES: PageType[] = ['doc', 'drawing'];
+
+export type ExportFormat = 'md' | 'excalidraw' | 'png' | 'svg';
+
+/** The files each type of page can be exported as. */
+export const EXPORTS: Record<PageType, { format: ExportFormat; label: string; hint: string }[]> = {
+  doc: [{ format: 'md', label: 'Markdown', hint: 'Opens in any text editor' }],
+  drawing: [
+    { format: 'png', label: 'Picture (.png)', hint: 'To share or print' },
+    { format: 'svg', label: 'Sharp picture (.svg)', hint: 'Stays sharp at any size' },
+    { format: 'excalidraw', label: 'Excalidraw file', hint: 'Can be edited and imported again' },
+  ],
+  sheet: [],
+};
+
+/** The content on screen, for a page that is open. */
+export type GetContent = () => unknown;
 
 /** Which pages Home is showing. */
 export type Place = { kind: 'all' | 'pinned' | 'recent' | 'trash' } | { kind: 'folder'; id: string };
@@ -31,8 +47,7 @@ export interface PagesContextValue {
   notify: (message: string, action?: { label: string; run: () => void }) => void;
   confirm: (confirmation: Confirmation) => void;
   duplicate: (page: Page) => void;
-  /** `html`: what's on screen, for a page that is open. */
-  exportPage: (page: Page, html?: string) => void;
+  exportPage: (page: Page, format: ExportFormat, getContent?: GetContent) => void;
   trash: (page: Page) => void;
   deleteForever: (page: Page) => void;
   /** Show both versions of a page that was changed on two devices. */

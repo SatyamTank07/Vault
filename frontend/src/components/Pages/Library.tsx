@@ -107,7 +107,7 @@ export function Library(props: LibraryProps) {
     ) : live.length === 0 ? (
       <>
         <strong>Your first page starts here</strong>
-        Use New page to write one, or to import a Markdown file.
+        Use New page to write or draw one, or to import a file.
       </>
     ) : tag ? (
       <>
@@ -250,7 +250,7 @@ export function Library(props: LibraryProps) {
             {pages.length === 0 ? (
               <div className={ui.empty}>{empty}</div>
             ) : (
-              <PageItems pages={pages} blocks={text.blocks} layout={narrow ? 'phone' : layout} />
+              <PageItems pages={pages} text={text} layout={narrow ? 'phone' : layout} />
             )}
             {place.kind === 'all' && state.unreadable.length > 0 && (
               <p className={p.footNote}>
